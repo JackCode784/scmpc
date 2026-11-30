@@ -255,14 +255,21 @@ Currently, the agreed upcoming work is to:
    2. When floating/fixed point operation will be good, try the Vitis 2026.1 synthesis.
    3. Assess performance differences with varying (hyper)parameters
    4. in the meantime, find references for the passive learning strategy and a meaningful benchmark system.
-2. As for active learning, research the state of the art about how active learning is implemented (first of all, following [this author](https://scholar.google.com/citations?user=z0_qJBYAAAAJ&hl=it&oi=ao) and [Bemporad](https://scholar.google.com/citations?user=XC3nc68AAAAJ&hl=it&oi=sra));
-3. Implement *active learning* with **ARX** models and test it;
-4. Assess whether it's possible to use state-space form instead of ARX for generality;
-5. Improve the definition of the three *pragma profiles*, i.e. optimization `pragma` directives that differ in hardware synthesis:
+   
+To achieve all previous points, these features will be implemented:
+- (normalized) zonotope center and generators over time recording
+- implementation of new best volume formula for $n = n_g$ (and how that interacts with normalization)
+- state of the art and references research
+
+As for active learning, 
+1. research the state of the art about how active learning is implemented (first of all, following [this author](https://scholar.google.com/citations?user=z0_qJBYAAAAJ&hl=it&oi=ao) and [Bemporad](https://scholar.google.com/citations?user=XC3nc68AAAAJ&hl=it&oi=sra));
+2. Implement *active learning* with **ARX** models and test it;
+3. Assess whether it's possible to use state-space form instead of ARX for generality;
+4. Improve the definition of the three *pragma profiles*, i.e. optimization `pragma` directives that differ in hardware synthesis:
    1. **Minimum-area:** profile that minimizes resource usage and area occupation;
    2. **Minimum-latency:** profile that enhances performance in terms of latency, trading resource usage;
    3. **Balanced:** trade-off between the previous two.
-6. Test the final algorithm in a hardware in the loop (HIL) setup;
+5. Test the final algorithm in a hardware in the loop (HIL) setup;
 
 ---
 
