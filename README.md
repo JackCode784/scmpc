@@ -99,6 +99,9 @@ J_A(u_k, \dots, u_{k+N_u-1}) := J_P(u_k, \dots, u_{k+N_u-1}) + \alpha V(\hat{\ma
 
 where $J_P$ is the cost function optimized for SCMPC and $V(\hat{\mathcal{Z}}_{k+1})$ is the volume of the zonotope $\hat{\mathcal{Z}}_{k+1}$, i.e. the zonotope which would result from the prediction of $y_{k+1}$ computed inside the cost function.
 
+### Research results
+It seems there are no papers implementing the exact combination of scenario-averaged tracking cost plus a weighted contribution of the predicted feasible parameters' set volume (zonotope, plus SC-MPC, plus $\alpha V(\hat{\mathcal{Z}}_{k+1|k})$). This approach is an instance of **[(explicit) dual control](https://arxiv.org/pdf/2603.29445)** (equivalently **dual adaptive MPC**, **MPC with active learning** or **active exploration**), where an heuristic exploration term is *explicitely* added to the cost, or an excitation constraint.
+
 # Getting started
 
 ## Repository structure
@@ -247,14 +250,19 @@ For now, the no-learning SCMPC algorithm has been successfully implemented with 
 
 ## Future work
 Currently, the agreed upcoming work is to:
-1. Research the state of the art about how active learning is implemented (first of all, following [this author](https://scholar.google.com/citations?user=z0_qJBYAAAAJ&hl=it&oi=ao) and [Bemporad](https://scholar.google.com/citations?user=XC3nc68AAAAJ&hl=it&oi=sra));
-2. Implement *active learning* with **ARX** models and test it;
-3. Assess whether it's possible to use state-space form instead of ARX for generality;
-4. Improve the definition of the three *pragma profiles*, i.e. optimization `pragma` directives that differ in hardware synthesis:
+1. Try the passive learning strategies in floating/fixed point to assess correctness on the inverse pendulum.
+   1. Implement new minimum volume formula for the current zonotope update algorithm (also, see if it's extendable to $n_g \ne n$).
+   2. When floating/fixed point operation will be good, try the Vitis 2026.1 synthesis.
+   3. Assess performance differences with varying (hyper)parameters
+   4. in the meantime, find references for the passive learning strategy and a meaningful benchmark system.
+2. As for active learning, research the state of the art about how active learning is implemented (first of all, following [this author](https://scholar.google.com/citations?user=z0_qJBYAAAAJ&hl=it&oi=ao) and [Bemporad](https://scholar.google.com/citations?user=XC3nc68AAAAJ&hl=it&oi=sra));
+3. Implement *active learning* with **ARX** models and test it;
+4. Assess whether it's possible to use state-space form instead of ARX for generality;
+5. Improve the definition of the three *pragma profiles*, i.e. optimization `pragma` directives that differ in hardware synthesis:
    1. **Minimum-area:** profile that minimizes resource usage and area occupation;
    2. **Minimum-latency:** profile that enhances performance in terms of latency, trading resource usage;
    3. **Balanced:** trade-off between the previous two.
-5. Test the final algorithm in a hardware in the loop (HIL) setup;
+6. Test the final algorithm in a hardware in the loop (HIL) setup;
 
 ---
 

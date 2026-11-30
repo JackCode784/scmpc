@@ -105,7 +105,7 @@
 #define CTRL_MODE_SCMPC  0
 #define CTRL_MODE_PL     1
 #define CTRL_MODE_AL     2
-#define CTRL_MODE        CTRL_MODE_SCMPC
+#define CTRL_MODE        CTRL_MODE_PL
 
 /**
  * HLS pragma profile (Vitis HLS 2026.1, xc7z020-clg484-1, 10 ns clock).
