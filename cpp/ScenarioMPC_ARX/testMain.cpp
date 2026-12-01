@@ -291,49 +291,33 @@ int main(void)
     /* Digital columns only exist with ADC/DAC conversions (FIXED without
      * CONVERSIONS_MODE used to print uAppliedDigLog/yMeasDigLog, which are not
      * declared in that mode, and failed to compile) */
-    #if defined(CONVERSIONS_MODE)
-        fprintf(fp, "uAppliedLog yMeasLog yref uMin uMax yMin yMax deltaY uAppliedDigLog yMeasDigLog vol Ts\n");
-    #else
-        fprintf(fp, "uAppliedLog yMeasLog yref uMin uMax yMin yMax deltaY vol Ts\n");
+    fprintf(fp, "uAppliedLog yMeasLog yref uMin uMax yMin yMax deltaY");
+    #ifdef CONVERSIONS_MODE
+        fprintf(fp, " uAppliedDigLog yMeasDigLog");
     #endif
+    #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
+        fprintf(fp, " vol");
+    #endif
+    fprintf(fp, " Ts\n");
 
     for (int k = 0; k < nSim; k++)
     {
-#if defined(FIXED) && defined(CONVERSIONS_MODE)
-        fprintf(fp, "%f %f %f %f %f %f %f %f %f %f %e %e\n",
-                uAppliedLog[k].to_float(), yMeasLog[k].to_float(),
-                yref[k].to_float(),
-                double(UMIN), double(UMAX),
-                double(YMIN), double(YMAX),
-                double(DELTAY),
-                uAppliedDigLog[k].to_float(), yMeasDigLog[k].to_float(),
-                volumes[k].to_float()/volumes[0].to_float(), Ts);
-#elif defined(FIXED)
-        fprintf(fp, "%f %f %f %f %f %f %f %f %e %e\n",
-                uAppliedLog[k].to_float(), yMeasLog[k].to_float(),
-                yref[k].to_float(),
-                double(UMIN), double(UMAX),
-                double(YMIN), double(YMAX),
-                double(DELTAY),
-                volumes[k].to_float()/volumes[0].to_float(), Ts);
-#elif defined(CONVERSIONS_MODE)
-        fprintf(fp, "%f %f %f %f %f %f %f %f %d %d %e %e\n",
-                (double)uAppliedLog[k], (double)yMeasLog[k],
-                (double)yref[k],
-                (double)UMIN, (double)UMAX,
-                (double)YMIN, (double)YMAX,
-                (double)DELTAY,
-                (int)uAppliedDigLog[k], (int)yMeasDigLog[k],
-                (double)volumes[k]/(double)volumes[0], Ts);
-#else
-        fprintf(fp, "%f %f %f %f %f %f %f %f %e %e\n",
-                (double)uAppliedLog[k], (double)yMeasLog[k],
-                (double)yref[k],
-                (double)UMIN, (double)UMAX,
-                (double)YMIN, (double)YMAX,
-                (double)DELTAY,
-                (double)volumes[k]/(double)volumes[0], Ts);
-#endif
+
+        fprintf(fp, "%f %f %f %f %f %f %f %f",
+                double(uAppliedLog[k]), double(yMeasLog[k]),
+                double(yref[k]),
+                double(UMIN), double(UMAX), double(YMIN), double(YMAX),
+                double(DELTAY));
+                
+        #ifdef CONVERSIONS_MODE
+        fprintf(fp, " %f %f", double(uAppliedDigLog[k]), double(yMeasDigLog[k]));
+        #endif
+
+        #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
+        fprintf(fp, " %e", double(volumes[k])/double(volumes[0]));
+        #endif
+
+        fprintf(fp, " %e\n", Ts);
     }
 
     fclose(fp);
