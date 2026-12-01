@@ -115,11 +115,11 @@ int main(void)
 
     /* CTRL_MODE tag */
     #if CTRL_MODE == CTRL_MODE_SCMPC
-        snprintf(ctrlTag, sizeof ctrlTag, "%s", "scmpc");
+        snprintf(ctrlTag, sizeof ctrlTag, "%s_%s", ctrlTag, "scmpc");
     #elif CTRL_MODE == CTRL_MODE_PL
-        snprintf(ctrlTag, sizeof ctrlTag, "%s", "pl");
+        snprintf(ctrlTag, sizeof ctrlTag, "%s_%s", ctrlTag, "pl");
     #elif CTRL_MODE == CTRL_MODE_AL
-        snprintf(ctrlTag, sizeof ctrlTag, "%s", "al");
+        snprintf(ctrlTag, sizeof ctrlTag, "%s_%s", ctrlTag, "al");
     #else 
     #error "Unrecognized control mode."
     #endif
