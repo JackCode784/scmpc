@@ -112,6 +112,18 @@ int main(void)
     else
         snprintf(ctrlTag, sizeof ctrlTag, "%s_lat%d", TB_CTRL_TAG, int(testbench_settings::computeDelayFraction * 100.0 + 0.5));
     #endif
+
+    /* CTRL_MODE tag */
+    #if CTRL_MODE == CTRL_MODE_SCMPC
+        snprintf(ctrlTag, sizeof ctrlTag, "%s", "scmpc");
+    #elif CTRL_MODE == CTRL_MODE_PL
+        snprintf(ctrlTag, sizeof ctrlTag, "%s", "pl");
+    #elif CTRL_MODE == CTRL_MODE_AL
+        snprintf(ctrlTag, sizeof ctrlTag, "%s", "al");
+    #else 
+    #error "Unrecognized control mode."
+    #endif
+
     printf("\n\n");
 
     /* Number of simulations steps, directly from testbench_config.h */
