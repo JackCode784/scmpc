@@ -301,27 +301,27 @@ int main(void)
     {
 
         fprintf(fp, "%f %f %f %f %f %f %f %f",
-                double(uAppliedLog[k]), double(yMeasLog[k]),
-                double(yref[k]),
-                double(UMIN), double(UMAX), double(YMIN), double(YMAX),
-                double(DELTAY));
+                uAppliedLog[k], yMeasLog[k],
+                yref[k],
+                UMIN, UMAX, YMIN, YMAX,
+                DELTAY);
                 
         #ifdef CONVERSIONS_MODE
-        fprintf(fp, " %f %f", double(uAppliedDigLog[k]), double(yMeasDigLog[k]));
+        fprintf(fp, " %d %d", uAppliedDigLog[k], yMeasDigLog[k]);
         #endif
 
         /* Print (normalized) nominal theta and generators over time */
         #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-        fprintf(fp, " %e [", double(volumes[k])/double(volumes[0]));
+        fprintf(fp, " %e [", volumes[k]/volumes[0]);
         for(int i = 0; i < nTheta; i++) {
-            fprintf(fp, "%.9g", double(thetaCenterLog[i][k])); if(i != nTheta-1) fprintf(fp, ";");
+            fprintf(fp, "%.9g", thetaCenterLog[i][k]); if(i != nTheta-1) fprintf(fp, ";");
         }
         fprintf(fp, "] [");
         for(int i = 0; i < nTheta; i++)
         {
             for(int j = 0; j < nGens; j++) 
             {
-                fprintf(fp, "%.9g", double(thetaGensLog[i][j][k]));
+                fprintf(fp, "%.9g", thetaGensLog[i][j][k]);
                 if (j != nGens-1) fprintf(fp, ",");
             }
             if(i != nTheta-1) fprintf(fp, ";");
@@ -332,10 +332,7 @@ int main(void)
         {
             fprintf(fp, " [");
             for(int i = 0; i < nTheta; i++) {
-                /* Compute normalized true theta and record 
-                (repeat every row for possible time-variant extension) */
-                double thetaTrue_i = (thetaTrueInit[i] - thetaNominalInit[i]) / DgInit.Dg[i];
-                fprintf(fp, "%.9g", double(thetaTrue_i)); if(i != nTheta-1) fprintf(fp, ";");
+                fprintf(fp, "%.9g", plant.theta[i]); if(i != nTheta-1) fprintf(fp, ";");
             }
             fprintf(fp, "]");
         }

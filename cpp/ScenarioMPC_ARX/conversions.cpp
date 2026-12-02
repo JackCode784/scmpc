@@ -4,7 +4,7 @@
 /*
 *	Each of these convert an input/output sample to digital or analog
 */
-digital_output_type ADConvertY(const output_type yAn)
+digital_output_type ADConvertY(const double yAn)
 {
 	digital_output_type yDig = double(dig::yADCGain * yAn) + dig::yBias;   /* rounded once, into the code type */
 	#ifndef FIXED
@@ -24,7 +24,7 @@ digital_output_type ADConvertY(const output_type yAn)
 	return yDig;
 }
 
-input_type DAConvertU(const digital_input_type uDig)
+double DAConvertU(const digital_input_type uDig)
 {
 	input_type uAn = (double(uDig) - dig::uBias) * double(dig::uDACGain);
 	
