@@ -105,11 +105,6 @@ typedef ap_ufixed<32,  9, AP_RND_CONV, AP_SAT>  cost_type;
       #endif
    #endif
 
-   #ifdef CONVERSIONS_MODE
-   /* Test-bench ADC/DAC model (conversions.cpp) */
-   typedef ap_ufixed<10,9> output_adc_coeff_type;  // yADCGain = 4095/10 = 409.5
-   typedef ap_ufixed<12,-10> input_dac_coeff_type; // uDACGain = 1/4095 = 2.442442...e-4
-   #endif
 #endif /* FIXED */
 
 #endif

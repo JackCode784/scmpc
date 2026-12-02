@@ -166,8 +166,6 @@ typedef ap_fixed<14, 13, AP_RND_CONV, AP_SAT>   ctrl2dig_offset_type;
 /* ---------------------------------------------------------------------- */
 /*  Floating point types for PC simulation / debugging                    */
 /* ---------------------------------------------------------------------- */
-typedef double       output_adc_coeff_type;
-typedef double       input_dac_coeff_type;
 typedef float        input_weight_type;
 typedef float        output_weight_type;
 typedef double       strip_coeff_type;

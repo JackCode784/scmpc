@@ -6,7 +6,7 @@
 */
 digital_output_type ADConvertY(const double yAn)
 {
-	digital_output_type yDig = double(dig::yADCGain * yAn) + dig::yBias;   /* rounded once, into the code type */
+	digital_output_type yDig = dig::yADCGain * yAn + dig::yBias;   /* rounded once, into the code type */
 	#ifndef FIXED
 	/* Emulate DAC saturation when using floating point */
 	yDig = (yDig < dig::codeMin) ? dig::codeMin : 
@@ -14,11 +14,7 @@ digital_output_type ADConvertY(const double yAn)
 	#endif
 
 	#ifdef DEBUG_PRINT
-	float YADCGain_f = dig::yADCGain.to_float();
-	float yAn_f = yAn.to_float();
-	float YBias_f = float(dig::yBias);
-	float yDig_f = yDig.to_float();
-	float YADCGAINF = float(dig::codeRange) / (YMAXPHYS - YMINPHYS); /* cross-check of dig::yADCGain: the ADC spans the PHYSICAL range */
+	float yDig_f = double(yDig);
 	#endif
 
 	return yDig;
@@ -26,13 +22,10 @@ digital_output_type ADConvertY(const double yAn)
 
 double DAConvertU(const digital_input_type uDig)
 {
-	input_type uAn = (double(uDig) - dig::uBias) * double(dig::uDACGain);
+	double uAn = (double(uDig) - dig::uBias) * dig::uDACGain;
 	
 	#ifdef DEBUG_PRINT
-	float UDACGainf = dig::uDACGain.to_float();
-	float UDigf = uDig.to_float();
-	float UBiasf = float(dig::uBias);
-	float uAn_f = uAn.to_float();
+	float UDigf = double(uDig);
 	#endif
 
 	return uAn;
@@ -51,10 +44,10 @@ norm_output_type dig2ctrlY(const digital_output_type yDig)
 	norm_output_type yCtrl = conv::yConvCoeff*yDig + conv::yConvOffset;
 
 	#ifdef DEBUG_PRINT
-	float yDig_f = yDig.to_float();
-	float yConvCoeff_f = conv::yConvCoeff.to_float();
-	float yConvOffset_f = conv::yConvOffset.to_float();
-	float yCtrl_f = yCtrl.to_float();
+	float yDig_f = double(yDig);
+	float yConvCoeff_f = double(conv::yConvCoeff);
+	float yConvOffset_f = double(conv::yConvOffset);
+	float yCtrl_f = double(yCtrl);
 	#endif
 	
 	return yCtrl;
@@ -80,10 +73,10 @@ digital_input_type ctrlU2dig(const norm_input_type uCtrl)
 	#endif
 
 	#ifdef DEBUG_PRINT
-	float uConvCoeff_f = conv::uConvCoeff.to_float();
-	float uCtrl_f = uCtrl.to_float();
-	float uConvOffset_f = conv::uConvOffset.to_float();
-	float uDig_f = uDig.to_float();
+	float uConvCoeff_f = (conv::uConvCoeff);
+	float uCtrl_f = double(uCtrl);
+	float uConvOffset_f = double(conv::uConvOffset);
+	float uDig_f = double(uDig);
 	#endif
 
 	return uDig;

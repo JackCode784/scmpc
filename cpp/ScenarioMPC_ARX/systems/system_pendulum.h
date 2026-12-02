@@ -81,12 +81,6 @@ typedef ap_ufixed<21,0,AP_RND_CONV,AP_SAT> strip_q_coeff_c0_type;  // qmyInvDmc0
  * (the buck types hold 0.2 and 0.5 and cannot hold these). */
 typedef ap_ufixed<WORD_LENGTH,1> dig2ctrl_type;  // yNormGain = 1.1111
 typedef ap_ufixed<WORD_LENGTH,2> ctrl2dig_type;  // uNormGainInverse = 3
-#else
-/* ADC/DAC over [-0.9, 0.9] rad and [-3, 3] (test-bench converter model):
- * the buck types overflow on yADCGain = 2275 (max 511) and
- * uDACGain = 1.47e-3 (max 9.8e-4). */
-typedef ap_ufixed<16,12> output_adc_coeff_type; // yADCGain = 4095/1.8 = 2275
-typedef ap_ufixed<20,-9> input_dac_coeff_type;  // uDACGain = 6/4095 = 1.465e-3 < 2^-9, 29 fractional bits
 #endif
 /* Input weight weightR in normalized units.
  * FIXED multiplies by it (costFunctionArx), like floating point does. */

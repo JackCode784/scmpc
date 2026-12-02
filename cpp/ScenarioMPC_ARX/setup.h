@@ -587,14 +587,14 @@ namespace dig
     constexpr int codeMin   = 0;                 // minimum digital code value
     constexpr int codeRange = codeMax - codeMin;   // max - min digital codes
 
-    static const output_adc_coeff_type yADCGain = codeRange / (YMAXPHYS - YMINPHYS);
+    constexpr double yADCGain = codeRange / (YMAXPHYS - YMINPHYS);
     /* The biases are exact doubles: for a symmetric range they are a half
      * code (4095/2 = 2047.5), which an integer code type would round. They
      * are rounded once, where a code is produced (ADConvertY, ctrlU2dig). */
     constexpr double yBias = (codeMin*YMAXPHYS - codeMax*YMINPHYS) / (YMAXPHYS - YMINPHYS);
     constexpr double yDACGain = (YMAXPHYS - YMINPHYS) / codeRange;
     constexpr double uADCGain = codeRange / (UMAXPHYS - UMINPHYS);
-    static const input_dac_coeff_type uDACGain = (UMAXPHYS - UMINPHYS) / codeRange;
+    constexpr double uDACGain = (UMAXPHYS - UMINPHYS) / codeRange;
     constexpr double uBias = (codeMin*UMAXPHYS - codeMax*UMINPHYS) / (UMAXPHYS - UMINPHYS);
     #else
     constexpr double yADCGain = 1.0;
@@ -894,8 +894,8 @@ void addConstraintViolation(cost_type &acc, const norm_output_type yCurr, const 
 
 /* --- ADC / DAC conversions -------------------------------------------- */
 #ifdef CONVERSIONS_MODE
-digital_output_type ADConvertY(const output_type       yAn);
-input_type          DAConvertU(const digital_input_type  uDig);
+digital_output_type ADConvertY(const double       yAn);
+double          DAConvertU(const digital_input_type  uDig);
 #endif
 
 #ifdef NRMLZ
