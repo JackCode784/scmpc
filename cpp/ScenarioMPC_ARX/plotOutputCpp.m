@@ -98,13 +98,15 @@ xlabel('time [s]');
 legend('e_k = y^*_k - y_k', 'Mean', 'RMSE');
 
 % Zonotope volume
-% figure;
-subplot(2,1,2);
-plot(data.vol, 'LineWidth',1.5);
-grid on;
-xlabel('k');
-ylabel('Vol(Z_k)');
-title('Normalized zonotope volume');
+if ismember('vol', data.Properties.VariableNames)
+    % figure;
+    subplot(2,1,2);
+    plot(data.vol, 'LineWidth',1.5);
+    grid on;
+    xlabel('k');
+    ylabel('Vol(Z_k)');
+    title('Normalized zonotope volume');
+end
 
 % Latency/area occupation dependency on number of scenarios
 % Keeping the same FPGA board, same #pragma directives
