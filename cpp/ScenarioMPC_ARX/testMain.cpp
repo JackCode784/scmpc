@@ -136,11 +136,15 @@ int main(void)
     output_type yref[nSim]; // output follows this
     output_type yTrue;  // noise-free current output sample
     output_type yMeas;  // noisy current output sample
-    vol_type volumes[nSim];
     noise_type noise[nSim];
-    #if defined(CONVERSIONS_MODE)
+    #ifdef CONVERSIONS_MODE
     digital_output_type yMeasDigLog[nSim];
     digital_input_type  uAppliedDigLog[nSim];
+    #endif
+    #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
+    vol_type volumes[nSim];
+    double thetaCenterLog[nTheta][nSim];
+    double thetaGensLog[nTheta][nGens][nSim];
     #endif
 
     /* Reference: the same for every run */
@@ -200,7 +204,19 @@ int main(void)
         // Current zonotope volume computation
         /* sum of |det| over nUnc-column subsets: = |det(thetaGens)| when
          * the generator matrix is square, and still defined when it is not */
+        #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
         volumes[k] = zonotopeVolume(thetaGens);
+        for(int i = 0; i < nTheta; i++)
+        {
+            #ifdef NRMLZ
+            thetaCenterLog[i][k] = DgInit.Dg[i] * double(thetaCenter[i]) + thetaNominalInit[i];
+            for(int j = 0; j < nGens; j++) thetaGensLog[i][j][k] = DgInit.Dg[i] * thetaGens[i][j] + thetaNominalInit[i];
+            #else
+            thetaCenterLog[i][k] = double(thetaCenter[i];
+            for(int j = 0; j < nGens; j++) thetaGensLog[i][j][k] = double(thetaGens[i][j]);
+            #endif
+        }
+        #endif
 
         #ifdef DEBUG_PRINT
         volumes_f[k] = volumes[k].to_double();
@@ -294,10 +310,11 @@ int main(void)
      * declared in that mode, and failed to compile) */
     fprintf(fp, "uAppliedLog yMeasLog yref uMin uMax yMin yMax deltaY");
     #ifdef CONVERSIONS_MODE
-        fprintf(fp, " uAppliedDigLog yMeasDigLog");
+    fprintf(fp, " uAppliedDigLog yMeasDigLog");
     #endif
     #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-        fprintf(fp, " vol");
+    fprintf(fp, " vol thetaCenter thetaGens");
+    if (testbench_settings::nRuns == 1) fprintf(fp, " thetaTrue");
     #endif
     fprintf(fp, " Ts\n");
 
@@ -314,8 +331,35 @@ int main(void)
         fprintf(fp, " %f %f", double(uAppliedDigLog[k]), double(yMeasDigLog[k]));
         #endif
 
+        /* Print (normalized) nominal theta and generators over time */
         #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-        fprintf(fp, " %e", double(volumes[k])/double(volumes[0]));
+        fprintf(fp, " %e [", double(volumes[k])/double(volumes[0]));
+        for(int i = 0; i < nTheta; i++) {
+            fprintf(fp, "%.9g", double(thetaCenterLog[i][k])); if(i != nTheta-1) fprintf(fp, ";");
+        }
+        fprintf(fp, "] [");
+        for(int i = 0; i < nTheta; i++)
+        {
+            for(int j = 0; j < nGens; j++) 
+            {
+                fprintf(fp, "%.9g", double(thetaGensLog[i][j][k]));
+                if (j != nGens-1) fprintf(fp, ",");
+            }
+            if(i != nTheta-1) fprintf(fp, ";");
+        }
+        fprintf(fp, "]");
+
+        if (testbench_settings::nRuns == 1)
+        {
+            fprintf(fp, " [");
+            for(int i = 0; i < nTheta; i++) {
+                /* Compute normalized true theta and record 
+                (repeat every row for possible time-variant extension) */
+                double thetaTrue_i = (thetaTrueInit[i] - thetaNominalInit[i]) / DgInit.Dg[i];
+                fprintf(fp, "%.9g", double(thetaTrue_i)); if(i != nTheta-1) fprintf(fp, ";");
+            }
+            fprintf(fp, "]");
+        }
         #endif
 
         fprintf(fp, " %e\n", Ts);

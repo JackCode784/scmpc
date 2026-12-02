@@ -79,6 +79,43 @@ for t = 1:nTags
     yline(data.uMax(1), 'k:', num2str(data.uMax(1)), LineWidth=1.5);
     yline(data.uMin(1), 'k:', num2str(data.uMin(1)), LineWidth=1.5);
     hold off; grid on; xlabel('time [s]'); ylabel('u^*_k'); title('Applied input');
+
+    % Only PL/AL tags
+    if ~contains(tag, "scmpc")
+        figure(Name="Zonotopes: " + tag);
+        for r = 1:height(S)
+            thetaTrue = S{r, startsWith(S.Properties.VariableNames, "theta")}';
+
+            % File names from the summary (not a directory listing), so stale
+            % files from an earlier experiment with more runs are never read.
+            f = fullfile(d, sprintf('runs_%s_%03d.txt', tag, S.run(r)));
+            data = readtable(f, VariableNamingRule="preserve");
+            absTime = data.Ts .* (0:height(data)-1)';
+            c = okColor; if violating(r), c = badColor; end
+
+            data.thetaCenter = cellfun(@str2num, data.thetaCenter, UniformOutput=false);
+            dists = vecnorm([data.thetaCenter{:}] - thetaTrue);
+
+            % Volume plot
+            subplot(2,1,1); hold on;
+            plot(absTime, data.vol, Color=c);
+
+            % Distance plot
+            subplot(2,1,2); hold on;
+            plot(absTime, dists, Color=c);
+        end
+        subplot(2,1,1);
+        grid on;
+        hold off;
+        xlabel('time [s]');
+        ylabel('Vol(Z_k)');
+
+        subplot(2,1,2);
+        grid on;
+        hold off;
+        xlabel('time [s]');
+        ylabel('||\theta^* - \theta_k||');
+    end
 end
 
 % Paired comparison across experiments (same run index = same true plant)
@@ -105,5 +142,4 @@ if nTags > 1
         xlabel('Run (same true plant in every experiment)'); ylabel(labels(m));
     end
 end
-
 end
