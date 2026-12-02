@@ -8,11 +8,10 @@
 digital_output_type ADConvertY(const double yAn)
 {
 	double yDig = std::nearbyint(dig::yADCGain * yAn + dig::yBias);   /* rounded once, into the code type */
-	#ifndef FIXED
-	/* Emulate DAC saturation when using floating point */
+
+	/* Emulate DAC saturation */
 	yDig = (yDig < dig::codeMin) ? dig::codeMin : 
 	(yDig > dig::codeMax) ? dig::codeMax : yDig;
-	#endif
 
 	#ifdef DEBUG_PRINT
 	float yDig_f = double(digital_output_type(yDig));

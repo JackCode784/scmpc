@@ -51,6 +51,7 @@
 #include "plant.h"
 #include <stdio.h>
 #include <cstring>
+#include <cmath>
 #ifdef _WIN32
   #include <direct.h>
   #define TB_MKDIR(dir) _mkdir(dir)
@@ -184,7 +185,7 @@ int main(void)
      * uApplied contains u(k) computed by the controller at step k-1.*/
     double uApplied = uHistInit[0];
     #if defined(CONVERSIONS_MODE) && defined(DELAY_COMPENSATION)
-    digital_input_type uAppliedDig = dig::uADCGain * uApplied + dig::uBias;
+    digital_input_type uAppliedDig = std::nearbyint(dig::uADCGain * uApplied + dig::uBias);
     #endif
 
     /* Measurement noise, uniform in [-SIGMA_UNNORM, SIGMA_UNNORM] */
