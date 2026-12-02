@@ -52,12 +52,12 @@ g++ -std=c++14 -O2 -I <stub_dir> -I <ap_types>/include -I . -o sim *.cpp && ./si
 ```
 
 - `passiveLearning/` is not part of the build: it holds unused code. `systems/` holds headers only (one per system, see "Systems and plants" below).
-- The default `setup.h` is floating point with `CONVERSIONS_MODE`, `NRMLZ`, `USE_SCENS_COST` and `USE_SCENS_CONSTR`. For hardware, also uncomment `FIXED`.
+- The default `setup.h` is floating point with `CONVERSIONS_MODE`, `NRMLZ`, `USE_SCENS_COST` and `USE_SCENS_CONSTR`, and `CTRL_MODE_PL` (the current work is passive learning, see "Passive learning" below). For hardware, also uncomment `FIXED`.
 - The pendulum in fixed point requires `NRMLZ` (there is an `#error` otherwise).
 - **Output location.** Floating-point builds write into `FloatSimulations/` (created if missing). Fixed-point builds write into the working directory, which in Vitis is `.../hls/csim/build`.
   - `testbench_settings::nRuns == 1` writes `output.txt` (plotted by `plotOutputCpp.m`).
   - `nRuns > 1` writes `runs_<ctrl>_<plant>_<NNN>.txt` plus `..._summary.txt` (plotted by `plotMultipleOutputsCpp.m`; `opts.isVitisSim` selects the Vitis folder).
-  - `<ctrl>` is `scen`, `scencost`, `scenconstr` or `noscen`, plus `_dc` (delay compensation) or `_latNN` (emulated latency). `<plant>` is `nl` or `arx`.
+  - `<ctrl>` is `scen`, `scencost`, `scenconstr` or `noscen`, plus `_dc` (delay compensation) or `_latNN` (emulated latency), plus the control mode `_scmpc`, `_pl` or `_al`. `<plant>` is `nl` or `arx`. Example: `runs_scen_pl_nl_001.txt`.
 
 ### Configuration is by editing headers, not compiler flags
 
@@ -85,6 +85,8 @@ The established check for refactors and pragma changes is that **C simulation ou
 
 1. Build the old tree (`git archive <rev> cpp/ScenarioMPC_ARX`, which includes `systems/`) and the new tree with the same configuration (`nRuns` reduced, e.g. 3). Set every mode flag explicitly in both trees: the committed defaults have changed over time (before `qol/log2-weights`, `CONVERSIONS_MODE` and `NRMLZ` were off).
    - Fixed-point output changed on purpose with the per-system files (47f89ec and after): the bounds became `constexpr double`, no longer rounded to `output_type`/`input_type` (the pendulum had `yMax` = 0.899994, `deltaY` = 0.010010). Comparisons of fixed point across that point differ; float is identical.
+   - Fixed-point output changed on purpose again with the fixed-point fixes (591ca0c..a166a68: rounded strip constants, exact half-code converter bias, symmetric poll steps, integer poll directions). 9635c5a (bias 2047.5) also changes float.
+   - The output-file format changed in f15966f (digital columns printed with `%f`, `vol` only in PL/AL) and file names gained the control-mode tag in 4a2f7d2. Across those points, compare the numbers, not the bytes.
 2. Run both and `cmp` every output file.
 3. Do this across a matrix of configurations: systems (pendulum, buck converters), fixed and float, the three pragma profiles, with and without scenarios, delay compensation, passive learning.
 
@@ -109,20 +111,27 @@ Pragmas never change C simulation, so any difference is a behaviour change. Hard
 - Computational delay (`computeDelayFraction`): `plantPush` stores the interval's average input in `uHist` (all a discrete-time ARX plant can represent) and `uEarly`/`uLate`/`fEarly` for models that apply the switch exactly (the pendulum's Euler sub-steps hold `uLate`).
 - The default ARX plant draws θ from the controller's initial zonotope, a wider population than the pendulum's l, m ± 20 % (input gain 0.39–1.61 vs 0.58–1.95 times nominal); with it, low-gain draws starting at y = −0.78 can be lost (run 6 of seed 1 diverges).
 - ARX plants are equation-error models: they regress on the *measured* outputs (`p.yMeasHist`), i.e. the noise acts as a process disturbance. This is the noise model the passive-learning strip assumes (Bravo, Alamo, Camacho 2006, eq. 1): |y_k − φ_kᵀθ| ≤ σ holds for the true θ. With pure sensor noise, the residual bound would be σ(1 + Σ|aᵢ|) instead.
-- `testMain.cpp` naming: `yTrue` (plant output), `yMeas` = `yTrue` + noise (what the ADC sees), `uCtrl` (what `controller()` returned), `uApplied` (what the DAC holds at the start of the interval). Output-file columns: `uAppliedLog yMeasLog yref … uAppliedDigLog yMeasDigLog vol Ts`, read by name by the MATLAB scripts.
+- `testMain.cpp` naming: `yTrue` (plant output), `yMeas` = `yTrue` + noise (what the ADC sees), `uCtrl` (what `controller()` returned), `uApplied` (what the DAC holds at the start of the interval). Output-file columns: `uAppliedLog yMeasLog yref uMin uMax yMin yMax deltaY [uAppliedDigLog yMeasDigLog] [vol] Ts`, read by name by the MATLAB scripts. The digital columns exist only with `CONVERSIONS_MODE`, `vol` (zonotope volume relative to step 0) only with `CTRL_MODE_PL`/`CTRL_MODE_AL`.
 - `testbench_config.h`: the experiment settings (`testbench_settings`), included by `testMain.cpp` only.
 
 **`controller()` (`controller.cpp`)** is the HLS top level, with `ap_ctrl_hs` control, 12-bit ADC inputs `yCurrDig`/`yrefDig`, and the DAC value as return. State persists across calls in file-scope globals defined without `static`: zonotope `thetaCenter`/`thetaGens`, `yHistCtrl`/`uHistCtrl`, `uOptPrev` (warm start), `uAppliedCtrl` (delay compensation). `initControllerState` sets them from the `*Init` arrays; the warm start and `uAppliedCtrl` start from `uHistInit[0]`. The step order documented at the top of the file matters (time k vs k−1 data). A call does:
 
 1. Convert and normalize the inputs.
 2. Warm start: shift the previous solution.
-3. Passive learning only: strip–zonotope intersection (`boundStripZonotopeIntersection`).
+3. Passive learning only: strip–zonotope intersection (`boundStripZonotopeIntersectionNew`, see "Passive learning").
 4. `generateScenarios`: xorshift32 PRNG, then θᵢ = c + Gξᵢ.
 5. `computeArxCoeffs`: fold the normalization into per-model coefficients; row `scen::nScen` is the nominal model.
 6. `MADSARX`: `mads::iter` iterations. Each runs `generatePollMatrixArx` (Householder directions), then `progressiveBarrierPollingArx`, which evaluates 2·`mpc::ctrlHrzn` poll points and selects by (violation, cost).
 7. Denormalize and convert the output.
 
 The starting point is evaluated through the same poll call site, as an iteration −1 (`startOnly`).
+
+**Passive learning** (`CTRL_MODE_PL`; `CTRL_MODE_AL` is a stub). Each call intersects the zonotope with the strip of the new measurement, $|y_k - \varphi_k^\top\theta| \le \sigma$ (`nrmlz::sigma` = normalized `SIGMA_UNNORM`), with Bravo, Alamo, Camacho 2006 (Algorithm 1), in `boundStripZonotopeIntersection.cpp`:
+- The strip is first tightened to the zonotope's support along $\varphi$: tight-strip centre `tsc` and half-width `tsr` (≤ σ).
+- For each generator $s$ with $\varphi^\top g_s \ne 0$, a candidate zonotope keeps $n_g$ generators (one division `1 / gproj[s]`); its volume (`zonotopeVolume`, a determinant over the `nUnc` uncertain parameters) decides the best candidate. The zonotope is replaced only if a candidate is smaller.
+- Only the `nUnc` uncertain parameters are in the zonotope (`UNC_MAP`); `controller.cpp` removes the certain parameters' known contribution from the strip centre.
+- The update works on the normalized zonotope; normalization and update commute (README).
+- The passive-learning fixed-point types in `types.h` (`phi_type`, `proj_type`, `vol_type`, ...) are the buck converters'. They compile for every system but are not sized or validated for the pendulum.
 
 **`costFunctionArx`** is the hot spot: `mpc::predHrzn` prediction steps (a true recurrence) × (`scen::nScen`+1) independent models. It returns `cost[0]` (tracking + input) and `cost[1]` (constraint violation).
 
@@ -140,6 +149,7 @@ With `DELAY_COMPENSATION`, a call at k computes u(k+1) and treats u(k) as known 
 - **Timing (10 ns).** In an II=1 loop, every loop-carried value must be a short operation.
   - `yPastCurr` is LUTRAM (partition on dim 2 only) so that `DEPENDENCE ... false` can apply. Complete partitioning into registers created a 21 ns recurrence.
   - The model-loop accumulators `ScenAcc` and `ViolAcc` are single additions, bit-identical to the rounding, saturating `cost_type` sums they replace. Don't revert them to `cost_type +=`.
+- **MADS poll steps.** An `ap_fixed` right shift keeps the operand's format and rounds toward −∞, so shifting a direction in its own type made fine steps one-sided. The step $d\,2^{\delta}$ is shifted in `poll_step_type` (`ap_fixed<40,20>`) and rounded once into `norm_input_type` by the addition; directions are integers (`direction_type`, ties away from zero like `round()`); `mesh_exp_type` holds $2\Delta$ down to `2*mads::frameExpMin` (`static_assert`s in `setup.h`). The fill loop in `generatePollMatrixArx` pipelines the columns and unrolls the rows, so only `nOpt` copies of the 40-bit logic exist (BALANCED, 2026-11-11: 13328 LUTs, 34318 cycles; with one copy per entry it was 21088 LUTs).
 - **Single call site.** `costFunctionArx` must keep a single call site. Otherwise HLS clones it (`costFunctionArx_1`) and ignores the `ALLOCATION` pragma (warning HLS 214-300).
 - **Bit-exactness.** Fixed-point changes must keep C simulation bit-exact, or be deliberately validated. Types use `AP_RND_CONV`/`AP_SAT`, so regrouping additions is not free.
   - Exception: the weighted terms of `cost[0]` (the input term ·2^`log2R`, the output terms ·2^`log2Q`/2^`log2P`). A term is a square times 2^r, so the bits it loses when rounded to `cost_type` can be exactly half an LSB (a tie, where the result depends on the running sum's parity) only if r + (fractional bits of `cost_type`) is odd. With every such sum even, each term rounds on its own, and the saturating sum of non-negative terms is min(total, max) in any order.
