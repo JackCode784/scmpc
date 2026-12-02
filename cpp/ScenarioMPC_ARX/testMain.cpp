@@ -50,6 +50,7 @@
 #include "setup.h"
 #include "plant.h"
 #include <stdio.h>
+#include <cstring>
 #ifdef _WIN32
   #include <direct.h>
   #define TB_MKDIR(dir) _mkdir(dir)
@@ -76,7 +77,7 @@
   #define TB_CTRL_TAG "noscen"
 #endif
 
-inline void generateReference(output_type yref[], int nSim);
+inline void generateReference(double yref[], int nSim);
 
 int main(void)
 {
@@ -114,13 +115,12 @@ int main(void)
     #endif
 
     /* CTRL_MODE tag */
-    size_t n = strlen(ctrlTag);
     #if CTRL_MODE == CTRL_MODE_SCMPC
-        snprintf(ctrlTag + n, sizeof ctrlTag - n, "_scmpc");
+        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_scmpc");
     #elif CTRL_MODE == CTRL_MODE_PL
-        snprintf(ctrlTag + n, sizeof ctrlTag - n, "_pl");
+        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_pl");
     #elif CTRL_MODE == CTRL_MODE_AL
-        snprintf(ctrlTag + n, sizeof ctrlTag - n, "_al");
+        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_al");
     #else 
     #error "Unrecognized control mode."
     #endif
@@ -131,20 +131,20 @@ int main(void)
     constexpr int nSim = testbench_settings::nSim;
 
     /* Arrays to log one run's trajectory (reused by every run). */
-    output_type yMeasLog[nSim];
-    input_type  uAppliedLog[nSim];
-    output_type yref[nSim]; // output follows this
-    output_type yTrue;  // noise-free current output sample
-    output_type yMeas;  // noisy current output sample
-    noise_type noise[nSim];
+    double yMeasLog[nSim];
+    double  uAppliedLog[nSim];
+    double yref[nSim]; // output follows this
+    double yTrue;  // noise-free current output sample
+    double yMeas;  // noisy current output sample
+    double noise[nSim];
     #ifdef CONVERSIONS_MODE
-    digital_output_type yMeasDigLog[nSim];
-    digital_input_type  uAppliedDigLog[nSim];
+    int yMeasDigLog[nSim];
+    int  uAppliedDigLog[nSim];
     #endif
     #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-    vol_type volumes[nSim];
-    double thetaCenterLog[nTheta][nSim];
-    double thetaGensLog[nTheta][nGens][nSim];
+    double volumes[nSim];
+    double thetaCenterLog[nUnc][nSim];
+    double thetaGensLog[nUnc][nGens][nSim];
     #endif
 
     /* Reference: the same for every run */
@@ -182,19 +182,13 @@ int main(void)
      * Without DC, uApplied remains for the first testbench_settings::computeDelayFraction
      * percentage of the new interval (then uCtrl takes its place). With DC,
      * uApplied contains u(k) computed by the controller at step k-1.*/
-    input_type uApplied = uHistInit[0];
+    double uApplied = uHistInit[0];
     #if defined(CONVERSIONS_MODE) && defined(DELAY_COMPENSATION)
-    digital_input_type uAppliedDig = dig::uADCGain * double(uApplied) + double(dig::uBias);
+    double uAppliedDig = dig::uADCGain * uApplied + dig::uBias;
     #endif
 
     /* Measurement noise, uniform in [-SIGMA_UNNORM, SIGMA_UNNORM] */
-    for (int i = 0; i < nSim; i++) noise[i] = rng.uniform() * double(SIGMA_UNNORM);
-
-    #ifdef DEBUG_PRINT
-    double yMeasLog_f[nSim], yref_f[nSim], volumes_f[nSim], noise_f[nSim], yTrue_f, yMeas_f, uCtrl_f;
-    for(int i = 0; i < nSim; i++)           noise_f[i] = noise[i].to_double();
-    for(int i = 0; i < nSim; i++)           yref_f[i] = yref[i].to_double();
-    #endif
+    for (int i = 0; i < nSim; i++) noise[i] = rng.uniform() * SIGMA_UNNORM;
 
     /* ------------------------------------------------------------------ */
     /*  Closed-loop simulation                                            */
@@ -218,21 +212,10 @@ int main(void)
         }
         #endif
 
-        #ifdef DEBUG_PRINT
-        volumes_f[k] = volumes[k].to_double();
-        #endif
-
         /* --- True plant output y(k), plus measurement noise ----------- */
         yTrue = plantNextOutput(plant);
-        #ifdef DEBUG_PRINT
-        yTrue_f = yTrue.to_double();
-        #endif
         yMeas = yTrue + noise[k];
         yMeasLog[k] = yMeas;
-        #ifdef DEBUG_PRINT
-        yMeas_f = yMeas.to_double();
-        yMeasLog_f[k] = yMeasLog[k].to_double();
-        #endif
 
         /* --- Convert y(k) to digital ----------------------------------- */
         #ifdef CONVERSIONS_MODE
@@ -256,13 +239,9 @@ int main(void)
 
         /* Receding-horizon: only the first input of the solution is applied. */
         #ifdef CONVERSIONS_MODE
-        const input_type uCtrl = DAConvertU(uCtrlDig);
+        const double uCtrl = DAConvertU(uCtrlDig);
         #else
-        const input_type uCtrl = uCtrlDig;
-        #endif
-
-        #ifdef DEBUG_PRINT
-        uCtrl_f = uCtrl.to_double();
+        const double uCtrl = uCtrlDig;
         #endif
 
         /*
@@ -280,14 +259,14 @@ int main(void)
         uAppliedDigLog[k] = uAppliedDig;
         uAppliedDig = uCtrlDig;
         #endif
-        plantPush(plant, double(yMeasLog[k]), double(uApplied), double(uApplied), 0.0);
+        plantPush(plant, yMeasLog[k], uApplied, uApplied, 0.0);
         uApplied = uCtrl;
         #else
         uAppliedLog[k] = uCtrl;
         #ifdef CONVERSIONS_MODE
         uAppliedDigLog[k] = uCtrlDig;
         #endif
-        plantPush(plant, double(yMeasLog[k]), double(uApplied), double(uCtrl), testbench_settings::computeDelayFraction);
+        plantPush(plant, yMeasLog[k], uApplied, uCtrl, testbench_settings::computeDelayFraction);
         uApplied = uCtrl;
         #endif
     }
@@ -435,7 +414,7 @@ int main(void)
         FILE* g = fopen(TB_OUT_DIR "golden_u.txt", "w");
         if (g)
         {
-            for (int k = 0; k < nSim; k++) fprintf(g, "%.17g\n", double(uAppliedLog[k]));
+            for (int k = 0; k < nSim; k++) fprintf(g, "%.17g\n", uAppliedLog[k]);
             fclose(g);
         }
         #else
@@ -458,7 +437,7 @@ int main(void)
             for (int k = 0; k < nSim; k++)
             {
                 double ug;
-                if (fscanf(g, "%lf", &ug) != 1 || ug != double(uAppliedLog[k]))
+                if (fscanf(g, "%lf", &ug) != 1 || ug != uAppliedLog[k])
                 {
                     if (firstMismatch < 0) firstMismatch = k;
                     nMismatch++;
@@ -495,15 +474,15 @@ int main(void)
 
    @param yref  [out] Reference array, length nSim.
    ====================================================================== */
-inline void generateReference(output_type yref[], int nSim)
+inline void generateReference(double yref[], int nSim)
 {
 #if   ACTIVE_SYSTEM == SYSTEM_SIMPLE
-    for(int i = 0; i < nSim; i++) yref[i] = (output_type)5;
+    for(int i = 0; i < nSim; i++) yref[i] = 5;
 #elif ACTIVE_SYSTEM == SYSTEM_BENCHMARK
-    for(int i = 0; i < nSim; i++) yref[i] = (i <  nSim / 2) ? (output_type)-1.2 : (output_type)1.2;
+    for(int i = 0; i < nSim; i++) yref[i] = (i <  nSim / 2) ? -1.2 : 1.2;
 #elif ACTIVE_SYSTEM == SYSTEM_MILANO
     TbRng rng(testbench_settings::testbenchSeed+1);
-    for (int k = 0; k < nSim; k++) yref[k] = (output_type)100.0 * (output_type)rng.uniform();
+    for (int k = 0; k < nSim; k++) yref[k] = 100.0 * rng.uniform();
 #elif ACTIVE_SYSTEM == SYSTEM_BUCK
     for(int i = 0; i < nSim; i++) yref[i] = (i < 75) ? 3 :
                                             (i < 150) ? 4 :
