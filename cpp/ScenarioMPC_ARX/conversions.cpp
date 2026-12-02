@@ -1,4 +1,5 @@
 #include "setup.h"
+#include <cmath>
 
 #ifdef CONVERSIONS_MODE
 /*
@@ -6,7 +7,7 @@
 */
 digital_output_type ADConvertY(const double yAn)
 {
-	digital_output_type yDig = dig::yADCGain * yAn + dig::yBias;   /* rounded once, into the code type */
+	double yDig = std::nearbyint(dig::yADCGain * yAn + dig::yBias);   /* rounded once, into the code type */
 	#ifndef FIXED
 	/* Emulate DAC saturation when using floating point */
 	yDig = (yDig < dig::codeMin) ? dig::codeMin : 
@@ -14,10 +15,10 @@ digital_output_type ADConvertY(const double yAn)
 	#endif
 
 	#ifdef DEBUG_PRINT
-	float yDig_f = double(yDig);
+	float yDig_f = double(digital_output_type(yDig));
 	#endif
 
-	return yDig;
+	return digital_output_type(yDig);
 }
 
 double DAConvertU(const digital_input_type uDig)

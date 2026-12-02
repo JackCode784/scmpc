@@ -184,7 +184,7 @@ int main(void)
      * uApplied contains u(k) computed by the controller at step k-1.*/
     double uApplied = uHistInit[0];
     #if defined(CONVERSIONS_MODE) && defined(DELAY_COMPENSATION)
-    double uAppliedDig = dig::uADCGain * uApplied + dig::uBias;
+    digital_input_type uAppliedDig = dig::uADCGain * uApplied + dig::uBias;
     #endif
 
     /* Measurement noise, uniform in [-SIGMA_UNNORM, SIGMA_UNNORM] */
