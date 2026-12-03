@@ -45,10 +45,13 @@ constexpr double uHistInit[nb+nd-1] = {0, 0};
 #ifndef NRMLZ
 #error "SYSTEM_INVERTED_PENDULUM in FIXED needs NRMLZ: unnormalized, b = 7.5e-4 next to a1 = 2 would need ~25-bit parameters everywhere."
 #endif
-/* Physical angle. The sensor (ADC) only spans +-0.9 rad, but a run that
- * violates the constraints can go further, and the test bench logs it in
- * this type: +-4 rad covers a fall past +-pi. 15 fractional bits
- * (3.1e-5 rad) are finer than one ADC step (1.8/4095 = 4.4e-4 rad). */
+/* Physical angle. Used only without CONVERSIONS_MODE, as the controller's
+ * port type (digital_output_type, types.h): FIXED requires NRMLZ here, so it
+ * is never an internal type, and with CONVERSIONS_MODE nothing uses it (the
+ * test bench logs in double). Without the ADC nothing clamps the measured
+ * angle to +-0.9 rad, and a run that violates the constraints sends larger
+ * ones: +-4 rad covers a fall past +-pi. 15 fractional bits (3.1e-5 rad) are
+ * finer than one ADC step (1.8/4095 = 4.4e-4 rad). */
 typedef ap_fixed<WORD_LENGTH,3,AP_RND_CONV,AP_SAT> output_type;   // [-4, 4) rad
 /* Physical torque: SIGNED (the buck converters' input_type is unsigned). */
 typedef ap_fixed<WORD_LENGTH,3,AP_RND_CONV,AP_SAT> input_type;    // [-4, 4) for [-3, 3]
