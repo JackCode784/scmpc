@@ -207,8 +207,8 @@ int main(void)
             int r = UNC_MAP.full[i];
             #ifdef NRMLZ
             /* Log physical zonotope - in NRMLZ denormalize controller's */
-            thetaCenterLog[r][k] = DgInit.Dg[r] * double(thetaCenter[r]) + thetaNominalInit[r];
-            for(int j = 0; j < nGens; j++) thetaGensLog[r][j][k] = DgInit.Dg[r] * double(thetaGens[r][j]);
+            thetaCenterLog[i][k] = DgInit.Dg[r] * double(thetaCenter[i]) + thetaNominalInit[r];
+            for(int j = 0; j < nGens; j++) thetaGensLog[i][j][k] = DgInit.Dg[r] * double(thetaGens[i][j]);
             #else
             /* Log physical zonotope - stored in controller as is */
             thetaCenterLog[r][k] = double(thetaCenter[r]);
@@ -316,24 +316,31 @@ int main(void)
 
         /* Print (normalized) nominal theta and generators over time */
         #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
+        /* Log volumes over time */
         fprintf(fp, " %e [", volumes[k]/volumes[0]);
-        for(int i = 0; i < nTheta; i++) {
-            fprintf(fp, "%.9g", thetaCenterLog[i][k]); if(i != nTheta-1) fprintf(fp, ";");
+
+        /* Log system's model nominal theta over time */
+        for(int i = 0; i < nUnc; i++) {
+            fprintf(fp, "%.9g", thetaCenterLog[i][k]); if(i != nUnc-1) fprintf(fp, ";");
         }
         fprintf(fp, "] [");
-        for(int i = 0; i < nTheta; i++)
+        
+        /* Log system's model generators over time */
+        for(int i = 0; i < nUnc; i++)
         {
             for(int j = 0; j < nGens; j++) 
             {
                 fprintf(fp, "%.9g", thetaGensLog[i][j][k]);
                 if (j != nGens-1) fprintf(fp, ",");
             }
-            if(i != nTheta-1) fprintf(fp, ";");
+            if(i != nUnc-1) fprintf(fp, ";");
         }
         fprintf(fp, "] [");
+
+        /* Log true theta over time */
         for(int i = 0; i < nUnc; i++) {
             int r = UNC_MAP.full[i];
-            fprintf(fp, "%.9g", plant.theta[r]); if(i != nTheta-1) fprintf(fp, ";");
+            fprintf(fp, "%.9g", plant.theta[r]); if(i != nUnc-1) fprintf(fp, ";");
         }
         fprintf(fp, "]");
         #endif
