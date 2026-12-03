@@ -79,8 +79,8 @@
 #endif
 
 inline void generateReference(double yref[], int nSim);
-static double zonotopeVolumeTb(double A[nUnc][nGens]);
-static double matDetTb(double A[nUnc][nUnc]);
+static double zonotopeVolumeTb(const double G[nUnc][nGens]);
+static double matDetTb(const double M[nUnc][nUnc]);
 
 int main(void)
 {
@@ -523,7 +523,7 @@ inline void generateReference(double yref[], int nSim)
 /** Testbench only functions, compute volumes that will be logged 
  * Same implementation as the controller's functions.
 */
-static double zonotopeVolumeTb(double G[nUnc][nGens])
+static double zonotopeVolumeTb(const double G[nUnc][nGens])
 {
     double vol = 0;
 
@@ -533,8 +533,7 @@ static double zonotopeVolumeTb(double G[nUnc][nGens])
      * column j is included.  We select only masks with exactly nUnc set
      * bits, all within [0, nGens).
      *
-     * popcount and the "valid" check are computed without break/continue
-     * so the loop body is regular and HLS can pipeline it.
+     * popcount and the "valid" check are computed without break/continue.
      */
     for (int mask = 0; mask < (1 << nGens); mask++)
     {
@@ -548,8 +547,6 @@ static double zonotopeVolumeTb(double G[nUnc][nGens])
 
         /*
          * Only process valid masks (exactly nUnc bits, all in range).
-         * Using a conditional accumulation rather than continue keeps
-         * the loop body regular for HLS pipelining.
          */
         if (nbits == nUnc)
         {
@@ -577,7 +574,7 @@ static double zonotopeVolumeTb(double G[nUnc][nGens])
     return vol;
 }
 
-static double matDetTb(double M[nUnc][nUnc])
+static double matDetTb(const double M[nUnc][nUnc])
 {
     /* Working copy */
     double A[nUnc][nUnc];
@@ -637,10 +634,9 @@ static double matDetTb(double M[nUnc][nUnc])
 
             // Alternative
             // theta_type factor = partialFactor * A[i][k];
-            // A[i][k] = 0;
-            // and upcoming for starts from j=k+1.
+            A[i][k] = 0;
 
-            for (int j = k; j < nUnc; j++)
+            for (int j = k + 1; j < nUnc; j++)
             {
                 A[i][j] -= factor * A[k][j];
             }

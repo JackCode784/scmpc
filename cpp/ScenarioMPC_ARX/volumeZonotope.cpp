@@ -235,10 +235,9 @@ det_type matDet(const theta_type M[nUnc][nUnc])
 
             // Alternative
             // theta_type factor = partialFactor * A[i][k];
-            // A[i][k] = 0;
-            // and upcoming for starts from j=k+1.
+            A[i][k] = 0;
 
-            for (int j = k; j < nUnc; j++)
+            for (int j = k + 1; j < nUnc; j++)
             {
                 #ifdef PRAGMAS
                 #pragma HLS UNROLL
