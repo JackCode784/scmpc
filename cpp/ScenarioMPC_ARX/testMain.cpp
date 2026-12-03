@@ -79,6 +79,8 @@
 #endif
 
 inline void generateReference(double yref[], int nSim);
+static double zonotopeVolumeTb(double A[nUnc][nGens]);
+static double matDetTb(double A[nUnc][nUnc]);
 
 int main(void)
 {
@@ -200,19 +202,21 @@ int main(void)
         /* sum of |det| over nUnc-column subsets: = |det(thetaGens)| when
          * the generator matrix is square, and still defined when it is not */
         #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-        volumes[k] = zonotopeVolume(thetaGens);
+        double doubleGens[nUnc][nGens];
+        for (int i = 0; i < nUnc; i++) for(int j = 0; j < nGens; j++) doubleGens[i][j] = double(thetaGens[i][j]);
+        volumes[k] = zonotopeVolumeTb(doubleGens);
         /* Log only uncertain parameters' zonotope */
         for(int i = 0; i < nUnc; i++)
         {
-            int r = UNC_MAP.full[i];
             #ifdef NRMLZ
+            int r = UNC_MAP.full[i];
             /* Log physical zonotope - in NRMLZ denormalize controller's */
             thetaCenterLog[i][k] = DgInit.Dg[r] * double(thetaCenter[i]) + thetaNominalInit[r];
             for(int j = 0; j < nGens; j++) thetaGensLog[i][j][k] = DgInit.Dg[r] * double(thetaGens[i][j]);
             #else
             /* Log physical zonotope - stored in controller as is */
-            thetaCenterLog[r][k] = double(thetaCenter[r]);
-            for(int j = 0; j < nGens; j++) thetaGensLog[r][j][k] = double(thetaGens[r][j]);
+            thetaCenterLog[i][k] = double(thetaCenter[i]);
+            for(int j = 0; j < nGens; j++) thetaGensLog[i][j][k] = double(thetaGens[i][j]);
             #endif
         }
         #endif
@@ -314,7 +318,7 @@ int main(void)
         fprintf(fp, " %d %d", uAppliedDigLog[k], yMeasDigLog[k]);
         #endif
 
-        /* Print (normalized) nominal theta and generators over time */
+        /* Print (physical) nominal theta and generators over time */
         #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
         /* Log volumes over time */
         fprintf(fp, " %e [", volumes[k]/volumes[0]);
@@ -514,4 +518,136 @@ inline void generateReference(double yref[], int nSim)
 #elif ACTIVE_SYSTEM == SYSTEM_INVERTED_PENDULUM
     for(int i = 0; i < nSim; i++) yref[i] = 0.78;
 #endif  /* ACTIVE_SYSTEM */
+}
+
+/** Testbench only functions, compute volumes that will be logged 
+ * Same implementation as the controller's functions.
+*/
+static double zonotopeVolumeTb(double G[nUnc][nGens])
+{
+    double vol = 0;
+
+    /*
+     * Iterate over all 2^nGens = 64 bitmasks.
+     * A bitmask represents a subset of column indices: bit j is set iff
+     * column j is included.  We select only masks with exactly nUnc set
+     * bits, all within [0, nGens).
+     *
+     * popcount and the "valid" check are computed without break/continue
+     * so the loop body is regular and HLS can pipeline it.
+     */
+    for (int mask = 0; mask < (1 << nGens); mask++)
+    {
+        /* Count set bits */
+        int nbits = 0;
+
+        for (int j = 0; j < nGens; j++)
+        {
+            if (mask & (1 << j)) nbits++;
+        }
+
+        /*
+         * Only process valid masks (exactly nUnc bits, all in range).
+         * Using a conditional accumulation rather than continue keeps
+         * the loop body regular for HLS pipelining.
+         */
+        if (nbits == nUnc)
+        {
+            /* Extract the nUnc * nUnc submatrix corresponding to mask. */
+            double sub[nUnc][nUnc];
+
+            /* Fill active columns in the order they appear in the mask. */
+            int col = 0;
+            for (int j = 0; j < nGens; j++)
+            {
+                if (mask & (1 << j))
+                {
+                    for (int i = 0; i < nUnc; i++)
+                        sub[i][col] = G[i][j];
+                    col++;
+                }
+            }
+            double d = matDetTb(sub);
+            vol += (d < 0) ? -d : d;
+        }
+    }
+
+    /* The multiplication by 2^nUnc is not included here
+        and can be performed by the function caller. */
+    return vol;
+}
+
+static double matDetTb(double M[nUnc][nUnc])
+{
+    /* Working copy */
+    double A[nUnc][nUnc];
+
+    for (int i = 0; i < nUnc; i++)
+    {
+        for (int j = 0; j < nUnc; j++)
+        {
+            A[i][j] = M[i][j];
+        }
+    }
+
+    double sign = 1;
+    bool singular = false;
+
+    /* ------------------------------------------------------------------ */
+    /*  Elimination steps k = 0 ... nUnc - 1                              */
+    /* ------------------------------------------------------------------ */
+    for (int k = 0; k < nUnc; k++)
+    {
+        /* --- Partial pivoting: find row with largest |A[i][k]|, i >= k -- */
+        int      pivotRow = k;
+        double pivotAbs = (A[k][k] < 0) ? (-A[k][k]) : A[k][k];
+
+        for (int i = k + 1; i < nUnc; i++)
+        {
+            double absVal = (A[i][k] < 0) ? (-A[i][k]) : A[i][k];
+            if (absVal > pivotAbs)
+            {
+                pivotAbs = absVal;
+                pivotRow = i;
+            }
+        }
+
+        /* --- Row swap -------------------------------------------------- */
+        if (pivotRow != k)
+        {
+            for (int j = 0; j < nUnc; j++)
+            {
+                double tmp  = A[k][j];
+                A[k][j]       = A[pivotRow][j];
+                A[pivotRow][j] = tmp;
+            }
+            sign = -sign;
+        }
+
+        /* --- Check for singularity ------------------------------------- */
+        if (A[k][k] == 0)
+            singular = true;
+
+        /* --- Eliminate rows below pivot -------------------------------- */
+        // Alternative
+        // elim_type partialFactor = 1 / A[k][k];
+        for (int i = k + 1; i < nUnc; i++)
+        {
+            double factor = singular ? (0) : (A[i][k] / A[k][k]);
+
+            // Alternative
+            // theta_type factor = partialFactor * A[i][k];
+            // A[i][k] = 0;
+            // and upcoming for starts from j=k+1.
+
+            for (int j = k; j < nUnc; j++)
+            {
+                A[i][j] -= factor * A[k][j];
+            }
+        }
+    }
+    double det = singular ? (0) : (sign);
+
+    for (int i = 0; i < nUnc; i++) det *= A[i][i];
+    return det;
 }
