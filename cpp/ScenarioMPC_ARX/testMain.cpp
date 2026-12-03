@@ -133,14 +133,14 @@ int main(void)
 
     /* Arrays to log one run's trajectory (reused by every run). */
     double yMeasLog[nSim];
-    double  uAppliedLog[nSim];
+    double uAppliedLog[nSim];
     double yref[nSim]; // output follows this
     double yTrue;  // noise-free current output sample
     double yMeas;  // noisy current output sample
     double noise[nSim];
     #ifdef CONVERSIONS_MODE
     int yMeasDigLog[nSim];
-    int  uAppliedDigLog[nSim];
+    int uAppliedDigLog[nSim];
     #endif
     #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
     double volumes[nSim];
@@ -201,14 +201,18 @@ int main(void)
          * the generator matrix is square, and still defined when it is not */
         #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
         volumes[k] = zonotopeVolume(thetaGens);
-        for(int i = 0; i < nTheta; i++)
+        /* Log only uncertain parameters' zonotope */
+        for(int i = 0; i < nUnc; i++)
         {
+            int r = UNC_MAP.full[i];
             #ifdef NRMLZ
-            thetaCenterLog[i][k] = DgInit.Dg[i] * double(thetaCenter[i]) + thetaNominalInit[i];
-            for(int j = 0; j < nGens; j++) thetaGensLog[i][j][k] = DgInit.Dg[i] * thetaGens[i][j] + thetaNominalInit[i];
+            /* Log physical zonotope - in NRMLZ denormalize controller's */
+            thetaCenterLog[r][k] = DgInit.Dg[r] * double(thetaCenter[r]) + thetaNominalInit[r];
+            for(int j = 0; j < nGens; j++) thetaGensLog[r][j][k] = DgInit.Dg[r] * double(thetaGens[r][j]);
             #else
-            thetaCenterLog[i][k] = double(thetaCenter[i];
-            for(int j = 0; j < nGens; j++) thetaGensLog[i][j][k] = double(thetaGens[i][j]);
+            /* Log physical zonotope - stored in controller as is */
+            thetaCenterLog[r][k] = double(thetaCenter[r]);
+            for(int j = 0; j < nGens; j++) thetaGensLog[r][j][k] = double(thetaGens[r][j]);
             #endif
         }
         #endif
@@ -293,8 +297,7 @@ int main(void)
     fprintf(fp, " uAppliedDigLog yMeasDigLog");
     #endif
     #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-    fprintf(fp, " vol thetaCenter thetaGens");
-    if (testbench_settings::nRuns == 1) fprintf(fp, " thetaTrue");
+    fprintf(fp, " vol thetaCenter thetaGens thetaTrue");
     #endif
     fprintf(fp, " Ts\n");
 
@@ -327,16 +330,12 @@ int main(void)
             }
             if(i != nTheta-1) fprintf(fp, ";");
         }
-        fprintf(fp, "]");
-
-        if (testbench_settings::nRuns == 1)
-        {
-            fprintf(fp, " [");
-            for(int i = 0; i < nTheta; i++) {
-                fprintf(fp, "%.9g", plant.theta[i]); if(i != nTheta-1) fprintf(fp, ";");
-            }
-            fprintf(fp, "]");
+        fprintf(fp, "] [");
+        for(int i = 0; i < nUnc; i++) {
+            int r = UNC_MAP.full[i];
+            fprintf(fp, "%.9g", plant.theta[r]); if(i != nTheta-1) fprintf(fp, ";");
         }
+        fprintf(fp, "]");
         #endif
 
         fprintf(fp, " %e\n", Ts);

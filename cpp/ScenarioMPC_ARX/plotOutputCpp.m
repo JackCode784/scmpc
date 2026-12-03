@@ -18,7 +18,7 @@ end
 % opts.fileName (optional): plot one run of a multi-run experiment in
 % detail, e.g. "runs_scen_nl_007.txt"; default "output.txt"
 if isfield(opts, 'fileName'), fileName = opts.fileName; else, fileName = "output.txt"; end
-data = readtable(fullfile(d, fileName), VariableNamingRule="preserve");
+data = readtable(fullfile(d, fileName), VariableNamingRule="preserve", Delimiter=" ");
 
 if ismember('vol', data.Properties.VariableNames)
     data.thetaCenter = cellfun(@str2num, data.thetaCenter, UniformOutput=false);

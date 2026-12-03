@@ -9,12 +9,12 @@ digital_output_type ADConvertY(const double yAn)
 {
 	double yDig = std::nearbyint(dig::yADCGain * yAn + dig::yBias);   /* rounded once, into the code type */
 
-	/* Emulate DAC saturation */
+	/* Emulate ADC saturation */
 	yDig = (yDig < dig::codeMin) ? dig::codeMin : 
 	(yDig > dig::codeMax) ? dig::codeMax : yDig;
 
 	#ifdef DEBUG_PRINT
-	float yDig_f = double(digital_output_type(yDig));
+	double yDig_f = double(digital_output_type(yDig));
 	#endif
 
 	return digital_output_type(yDig);
@@ -25,7 +25,7 @@ double DAConvertU(const digital_input_type uDig)
 	double uAn = (double(uDig) - dig::uBias) * dig::uDACGain;
 	
 	#ifdef DEBUG_PRINT
-	float UDigf = double(uDig);
+	double UDigf = double(uDig);
 	#endif
 
 	return uAn;
@@ -44,10 +44,10 @@ norm_output_type dig2ctrlY(const digital_output_type yDig)
 	norm_output_type yCtrl = conv::yConvCoeff*yDig + conv::yConvOffset;
 
 	#ifdef DEBUG_PRINT
-	float yDig_f = double(yDig);
-	float yConvCoeff_f = double(conv::yConvCoeff);
-	float yConvOffset_f = double(conv::yConvOffset);
-	float yCtrl_f = double(yCtrl);
+	double yDig_f = double(yDig);
+	double yConvCoeff_f = double(conv::yConvCoeff);
+	double yConvOffset_f = double(conv::yConvOffset);
+	double yCtrl_f = double(yCtrl);
 	#endif
 	
 	return yCtrl;
@@ -73,10 +73,10 @@ digital_input_type ctrlU2dig(const norm_input_type uCtrl)
 	#endif
 
 	#ifdef DEBUG_PRINT
-	float uConvCoeff_f = (conv::uConvCoeff);
-	float uCtrl_f = double(uCtrl);
-	float uConvOffset_f = double(conv::uConvOffset);
-	float uDig_f = double(uDig);
+	double uConvCoeff_f = double(conv::uConvCoeff);
+	double uCtrl_f = double(uCtrl);
+	double uConvOffset_f = double(conv::uConvOffset);
+	double uDig_f = double(uDig);
 	#endif
 
 	return uDig;

@@ -898,11 +898,6 @@ digital_output_type ADConvertY(const double       yAn);
 double          DAConvertU(const digital_input_type  uDig);
 #endif
 
-#ifdef NRMLZ
-norm_output_type normalizeY(output_type yAn);
-input_type denormalizeU(norm_input_type uNorm);
-#endif
-
 /* Conversion functions to/from type used in controller */
 norm_output_type dig2ctrlY(const digital_output_type yDig);
 digital_input_type ctrlU2dig(const norm_input_type uCtrl);

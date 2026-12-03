@@ -45,24 +45,46 @@ for t = 1:nTags
     summaries{t} = S;
     violating = S.nViolY > 0 | S.nViolDy > 0;
 
-    figure(Name="Runs: " + tag);
+    trackFig = figure(Name="Runs: " + tag);
+    doZonsPlot = ~contains(tag, "scmpc");
+    if doZonsPlot
+        zonFig = figure(Name="Zonotopes: " + tag);
+    end
     for r = 1:height(S)
         % File names from the summary (not a directory listing), so stale
         % files from an earlier experiment with more runs are never read.
         f = fullfile(d, sprintf('runs_%s_%03d.txt', tag, S.run(r)));
-        data = readtable(f, VariableNamingRule="preserve");
+        data = readtable(f, VariableNamingRule="preserve", Delimiter=" ");
         absTime = data.Ts .* (0:height(data)-1)';
         c = okColor; if violating(r), c = badColor; end
 
+        figure(trackFig);
         subplot(3,1,1); hold on;
         plot(absTime, data.yMeasLog, Color=c, LineWidth=1);
         subplot(3,1,2); hold on;
         plot(absTime(2:end), diff(data.yMeasLog), Color=c, LineWidth=1);
         subplot(3,1,3); hold on;
         plot(absTime, data.uAppliedLog, Color=c, LineWidth=1);
+
+        if ismember('vol', data.Properties.VariableNames)
+            data.thetaCenter = cellfun(@str2num, data.thetaCenter, UniformOutput=false);
+            data.thetaTrue = cellfun(@str2num, data.thetaTrue, UniformOutput=false);
+            dists = vecnorm([data.thetaCenter{:}] - [data.thetaTrue{:}]);
+
+            figure(zonFig);
+
+            % Volume plot
+            subplot(2,1,1); hold on;
+            plot(absTime, data.vol, Color=c);
+
+            % Distance plot
+            subplot(2,1,2); hold on;
+            plot(absTime, dists, Color=c);
+        end
     end
 
     % Reference and bounds (identical in every run)
+    figure(trackFig);
     subplot(3,1,1);
     plot(absTime, data.yref, 'k--', LineWidth=1.5);
     yline(data.yMin(1), 'k:', num2str(data.yMin(1)), LineWidth=1.5);
@@ -80,41 +102,21 @@ for t = 1:nTags
     yline(data.uMin(1), 'k:', num2str(data.uMin(1)), LineWidth=1.5);
     hold off; grid on; xlabel('time [s]'); ylabel('u^*_k'); title('Applied input');
 
-    % Only PL/AL tags
-    if ~contains(tag, "scmpc")
-        figure(Name="Zonotopes: " + tag);
-        for r = 1:height(S)
-            thetaTrue = S{r, startsWith(S.Properties.VariableNames, "theta")}';
-
-            % File names from the summary (not a directory listing), so stale
-            % files from an earlier experiment with more runs are never read.
-            f = fullfile(d, sprintf('runs_%s_%03d.txt', tag, S.run(r)));
-            data = readtable(f, VariableNamingRule="preserve");
-            absTime = data.Ts .* (0:height(data)-1)';
-            c = okColor; if violating(r), c = badColor; end
-
-            data.thetaCenter = cellfun(@str2num, data.thetaCenter, UniformOutput=false);
-            dists = vecnorm([data.thetaCenter{:}] - thetaTrue);
-
-            % Volume plot
-            subplot(2,1,1); hold on;
-            plot(absTime, data.vol, Color=c);
-
-            % Distance plot
-            subplot(2,1,2); hold on;
-            plot(absTime, dists, Color=c);
-        end
+    if doZonsPlot
+        figure(zonFig);
         subplot(2,1,1);
         grid on;
         hold off;
         xlabel('time [s]');
         ylabel('Vol(Z_k)');
+        title('Zonotope volume');
 
         subplot(2,1,2);
         grid on;
         hold off;
         xlabel('time [s]');
         ylabel('||\theta^* - \theta_k||');
+        title('Nominal-true theta distance');
     end
 end
 
