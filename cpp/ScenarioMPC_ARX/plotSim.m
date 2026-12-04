@@ -7,15 +7,18 @@
 %   runs  : one row per run   (group, tag, run, file, summary, metrics)
 %   steps : one row per step of every run (the run file's columns, k, t)
 % They are linked by runId. A "group" is one experiment: one tag read from
-% one folder (float or Vitis), labelled e.g. "scen_pl_nl (float)".
+% one folder (float or Vitis), labelled e.g. "pendulum_scen_pl_nl (float)".
 %
 % Usage
 %   plotSim()                                   every *_summary.txt in FloatSimulations
-%   plotSim(struct(tags="scen_pl_nl"))          one experiment, all runs overlaid
-%   plotSim(struct(tags=["scen_pl_nl" "scen_scmpc_nl"]))   paired comparison
-%   plotSim(struct(tags=["scen_pl_nl" "scen_pl_nl"], isVitisSim=[false true]))
-%                                               float vs fixed point, paired
-%   plotSim(struct(tags="scen_pl_nl", runs=6))  run 6 only, with detail figures
+%   plotSim(struct(tags="pendulum_scen_pl_nl"))
+%       one experiment, all runs overlaid
+%   plotSim(struct(tags=["pendulum_scen_pl_nl" "pendulum_scen_scmpc_nl"]))
+%       paired comparison
+%   plotSim(struct(tags=["pendulum_scen_pl_nl" "pendulum_scen_pl_nl"], isVitisSim=[false true]))
+%       float vs fixed point, paired
+%   plotSim(struct(tags="pendulum_scen_pl_nl", runs=6))
+%       run 6 only, with detail figures
 %   plotSim(struct(fileName="output.txt"))      a single file (testbench nRuns == 1)
 %   [runs, steps] = plotSim(...)                the tables, for further analysis
 %
@@ -24,7 +27,8 @@
 %                FloatSimulations in the current folder, true the Vitis
 %                csim build folder. Default false. Without tags: the
 %                summaries of every folder listed.
-%   tags       : string array of <ctrl>_<plant> tags, e.g. "scen_pl_nl".
+%   tags       : string array of <sys>_<ctrl>_<plant> tags, e.g.
+%                "pendulum_scen_pl_nl".
 %                Default: every runs_*_summary.txt found; if there is
 %                none, output.txt.
 %   fileName   : string array of run files (name in the folder, or a full

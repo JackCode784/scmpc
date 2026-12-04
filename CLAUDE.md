@@ -56,9 +56,10 @@ g++ -std=c++14 -O2 -I <stub_dir> -I <ap_types>/include -I . -o sim *.cpp && ./si
 - The pendulum in fixed point requires `NRMLZ` (there is an `#error` otherwise).
 - **Output location.** Floating-point builds write into `FloatSimulations/` (created if missing). Fixed-point builds write into the working directory, which in Vitis is `.../hls/csim/build`.
   - `testbench_settings::nRuns == 1` writes `output.txt`.
-  - `nRuns > 1` writes `runs_<ctrl>_<plant>_<NNN>.txt` plus `..._summary.txt`.
+  - `nRuns > 1` writes `runs_<sys>_<ctrl>_<plant>_<NNN>.txt` plus `..._summary.txt`.
   - `plotSim.m` plots both (see its header; `opts.isVitisSim` selects the Vitis folder, per tag). It reads every selected run into two tables, `runs` (one row per run) and `steps` (one row per step), linked by `runId`, and builds every figure from them with table operations (`join`, `rowfun`, `groupsummary`, `findgroups`/`splitapply`). It recomputes the metrics from the run files and checks them against the summaries. It replaces `plotOutputCpp.m` and `plotMultipleOutputsCpp.m`.
-  - `<ctrl>` is `scen`, `scencost`, `scenconstr` or `noscen`, plus `_dc` (delay compensation) or `_latNN` (emulated latency), plus the control mode `_scmpc`, `_pl` or `_al`. `<plant>` is `nl` or `arx`. Example: `runs_scen_pl_nl_001.txt`.
+  - `<sys>` is `ACTIVE_SYS_TAG`, set in the dispatch of `system_configs.h` (`simple`, `benchmark`, `milano`, `buck`, `buckloss`, `alberto`, `demo`, `pendulum`; no underscores). `<ctrl>` is `scen`, `scencost`, `scenconstr` or `noscen`, plus `_dc` (delay compensation) or `_latNN` (emulated latency), plus the control mode `_scmpc`, `_pl` or `_al`. `<plant>` is `nl` or `arx`. Example: `runs_pendulum_scen_pl_nl_001.txt`. In `testMain.cpp` the part before `<plant>` is `fileTag`.
+  - Float and fixed point are not in the name: they are told apart by the folder.
 
 ### Configuration is by editing headers, not compiler flags
 

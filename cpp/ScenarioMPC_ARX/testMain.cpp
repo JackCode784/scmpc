@@ -30,13 +30,15 @@
  * isVitisSim and the co-simulation check below look for them (TB_OUT_DIR).
  * testbench_settings::nRuns == 1: "output.txt", one row per step (format unchanged; the
  *              columns depend on the compilation mode) - plotSim.m.
- * testbench_settings::nRuns  > 1: "runs_<ctrl>_<plant>_<run>.txt", same format, one per run,
- *              plus "runs_<ctrl>_<plant>_summary.txt", one row per run with
+ * testbench_settings::nRuns  > 1: "runs_<sys>_<ctrl>_<plant>_<run>.txt", same format, one per run,
+ *              plus "runs_<sys>_<ctrl>_<plant>_summary.txt", one row per run with
  *              the true plant parameters and constraint-violation metrics -
- *              plotSim.m. <ctrl> is scen / scencost /
- *              scenconstr / noscen (from USE_SCENS_COST/USE_SCENS_CONSTR)
- *              and <plant> is PLANT_TAG (plant.h), so builds with and
- *              without scenarios write side by side, never over each other.
+ *              plotSim.m. <sys> is ACTIVE_SYS_TAG (system_configs.h);
+ *              <ctrl> is scen / scencost / scenconstr / noscen (from
+ *              USE_SCENS_COST/USE_SCENS_CONSTR), plus the timing case and
+ *              the control mode (see fileTag below); <plant> is PLANT_TAG
+ *              (plant.h). So builds of different systems, with and without
+ *              scenarios, write side by side, never over each other.
  *
  * NOTE ON VARIABLE-LENGTH ARRAYS
  * --------------------------------
@@ -104,28 +106,29 @@ int main(void)
            testbench_settings::computeDelayFraction, testbench_settings::computeDelayFraction == 0.0 ? " (ideal)" : "");
     #endif
 
-    /* File tag: TB_CTRL_TAG plus the timing case - "" (ideal), "_latNN" (no
-     * compensation, latency NN% of the period) or "_dc" (compensation) - so
-     * that the three cases' files sit side by side. */
-    char ctrlTag[48];
-    snprintf(ctrlTag, sizeof ctrlTag, "%s", ACTIVE_SYS_TAG);
+    /* File tag: ACTIVE_SYS_TAG, then TB_CTRL_TAG plus the timing case - ""
+     * (ideal), "_latNN" (no compensation, latency NN% of the period) or "_dc"
+     * (compensation) - so that the three cases' files sit side by side, then
+     * the control mode. PLANT_TAG is appended with the file names. */
+    char fileTag[48];
+    snprintf(fileTag, sizeof fileTag, "%s", ACTIVE_SYS_TAG);
 
     #ifdef DELAY_COMPENSATION
-    snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_%s_dc", TB_CTRL_TAG);
+    snprintf(fileTag + strlen(fileTag), sizeof fileTag - strlen(fileTag), "_%s_dc", TB_CTRL_TAG);
     #else
     if (testbench_settings::computeDelayFraction == 0.0)
-        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_%s", TB_CTRL_TAG);
+        snprintf(fileTag + strlen(fileTag), sizeof fileTag - strlen(fileTag), "_%s", TB_CTRL_TAG);
     else
-        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_%s_lat%d", TB_CTRL_TAG, int(testbench_settings::computeDelayFraction * 100.0 + 0.5));
+        snprintf(fileTag + strlen(fileTag), sizeof fileTag - strlen(fileTag), "_%s_lat%d", TB_CTRL_TAG, int(testbench_settings::computeDelayFraction * 100.0 + 0.5));
     #endif
 
     /* CTRL_MODE tag */
     #if CTRL_MODE == CTRL_MODE_SCMPC
-        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_scmpc");
+        snprintf(fileTag + strlen(fileTag), sizeof fileTag - strlen(fileTag), "_scmpc");
     #elif CTRL_MODE == CTRL_MODE_PL
-        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_pl");
+        snprintf(fileTag + strlen(fileTag), sizeof fileTag - strlen(fileTag), "_pl");
     #elif CTRL_MODE == CTRL_MODE_AL
-        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_al");
+        snprintf(fileTag + strlen(fileTag), sizeof fileTag - strlen(fileTag), "_al");
     #else 
     #error "Unrecognized control mode."
     #endif
@@ -164,7 +167,7 @@ int main(void)
     char fileName[128];
     if (testbench_settings::nRuns > 1)
     {
-        snprintf(fileName, sizeof fileName, TB_OUT_DIR "runs_%s_%s_summary.txt", ctrlTag, PLANT_TAG);
+        snprintf(fileName, sizeof fileName, TB_OUT_DIR "runs_%s_%s_summary.txt", fileTag, PLANT_TAG);
         summary = fopen(fileName, "w");
         if (!summary) { printf("ERROR: could not open %s for writing.\n", fileName); return 1; }
     }
@@ -288,7 +291,7 @@ int main(void)
     if (testbench_settings::nRuns == 1)
         snprintf(fileName, sizeof fileName, TB_OUT_DIR "output.txt");
     else
-        snprintf(fileName, sizeof fileName, TB_OUT_DIR "runs_%s_%s_%03d.txt", ctrlTag, PLANT_TAG, run);
+        snprintf(fileName, sizeof fileName, TB_OUT_DIR "runs_%s_%s_%03d.txt", fileTag, PLANT_TAG, run);
     FILE* fp = fopen(fileName, "w");
     if (!fp) {
         printf("ERROR: could not open %s for writing.\n", fileName);
