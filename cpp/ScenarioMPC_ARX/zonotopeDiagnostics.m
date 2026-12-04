@@ -26,7 +26,8 @@ for i=1:nSim
             m(i) = inf;
         otherwise
             m(i) = NaN;
-            warning(['Warning: thetaTrue optimization at step ', num2str(i)]);
+            warning('Warning: awkward thetaTrue optimization at step %d, exitflag %d', ...
+                num2str(i), num2str(exitflag));
     end
 end
 end
