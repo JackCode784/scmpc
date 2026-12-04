@@ -41,10 +41,12 @@
 %
 % Figures
 %   per group : "Tracking" (y, Delta y, u); "Zonotope" (passive learning
-%               only: relative volume, centre distance). Several runs are
+%               only, from zonotopeDiagnostics.m: relative volume, centre
+%               error e_k, containment m_k). Several runs are
 %               overlaid, red when the run violates a constraint on y,
 %               Delta y or u.
-%   per run   : "Detail" (tracking error, ADC/DAC codes), with opts.detail.
+%   per run   : "Detail" (tracking error, ADC/DAC codes, interval hull of
+%               Z_k per uncertain parameter), with opts.detail.
 %   several groups: "Comparison", paired by run index (same seed = same
 %               true plants), checked against the summaries' plant parameters.
 %
@@ -217,7 +219,8 @@ end
 %  ---------------------------------------------------------------------
 % One run file as a table with a fixed set of variables, so that runs of
 % different modes stack: missing digital columns are NaN, missing zonotope
-% columns NaN / empty cells. Adds runId, k, t and centreDist.
+% columns NaN / empty cells. Adds runId, k, t and the zonotope diagnostics
+% (zonotopeDiagnostics.m): e (centre error), m (containment), d (half-widths).
 function T = readRun(file, runId)
 T = readtable(file, VariableNamingRule="preserve", Delimiter=" ");
 h = height(T);
@@ -233,14 +236,18 @@ if ismember('vol', names)                      % CTRL_MODE_PL / CTRL_MODE_AL
     T.thetaCenter = cellfun(@str2num, T.thetaCenter, UniformOutput=false);   % nUnc x 1
     T.thetaGens   = cellfun(@str2num, T.thetaGens,   UniformOutput=false);   % nUnc x nGens
     T.thetaTrue   = cellfun(@str2num, T.thetaTrue,   UniformOutput=false);   % nUnc x 1
-    % ||c_k - theta*||_2, physical units
-    T.centreDist = cellfun(@(c, th) norm(c - th), T.thetaCenter, T.thetaTrue);
+    [e, m, d] = zonotopeDiagnostics([T.thetaCenter{:}], cat(3, T.thetaGens{:}), [T.thetaTrue{:}]);
+    T.e = e(:);                                % ||D_G^-1 (c_k - theta*)||_inf
+    T.m = m(:);                                % min ||xi||_inf s.t. G_k xi = theta* - c_k
+    T.d = num2cell(d, 1)';                     % d_i(k) = sum_j |G_k(i,j)|, nUnc x 1 per step
 else
     T.vol = NaN(h, 1);
     T.thetaCenter = cell(h, 1);
     T.thetaGens = cell(h, 1);
     T.thetaTrue = cell(h, 1);
-    T.centreDist = NaN(h, 1);
+    T.e = NaN(h, 1);
+    T.m = NaN(h, 1);
+    T.d = cell(h, 1);
 end
 
 T.runId = repmat(runId, h, 1);
@@ -249,22 +256,25 @@ T.t = T.Ts .* T.k;                             % t_k = k Ts  [s]
 
 T = T(:, ["runId", "k", "t", "uAppliedLog", "yMeasLog", "yref", "uMin", "uMax", ...
           "yMin", "yMax", "deltaY", "uAppliedDigLog", "yMeasDigLog", ...
-          "vol", "thetaCenter", "thetaGens", "thetaTrue", "centreDist", "Ts"]);
+          "vol", "thetaCenter", "thetaGens", "thetaTrue", "e", "m", "d", "Ts"]);
 end
 
 % One row per run (rowfun over the steps grouped by runId).
 function M = runMetrics(steps)
 M = rowfun(@metrics, steps, GroupingVariables="runId", ...
     InputVariables=["yMeasLog", "yref", "yMin", "yMax", "deltaY", "uAppliedLog", ...
-                    "uMin", "uMax", "vol", "yMeasDigLog"], ...
-    NumOutputs=9, OutputVariableNames=["rmse", "nViolY", "maxViolY", "nViolDy", ...
-                    "maxViolDy", "nViolU", "maxViolU", "hasZon", "hasDig"]);
+                    "uMin", "uMax", "vol", "yMeasDigLog", "m"], ...
+    NumOutputs=11, OutputVariableNames=["rmse", "nViolY", "maxViolY", "nViolDy", ...
+                    "maxViolDy", "nViolU", "maxViolU", "hasZon", "hasDig", ...
+                    "fracContained", "firstExit"]);
 M = removevars(M, "GroupCount");
 end
 
-% Same definitions as testMain.cpp (summary file), plus the input bounds.
-function [rmse, nViolY, maxViolY, nViolDy, maxViolDy, nViolU, maxViolU, hasZon, hasDig] = ...
-        metrics(y, yref, yMin, yMax, deltaY, u, uMin, uMax, vol, yDig)
+% Same definitions as testMain.cpp (summary file), plus the input bounds
+% and, for passive learning, containment: the fraction of steps with
+% theta* in Z_k, and the first step k without it (NaN: never left).
+function [rmse, nViolY, maxViolY, nViolDy, maxViolDy, nViolU, maxViolU, hasZon, hasDig, ...
+          fracContained, firstExit] = metrics(y, yref, yMin, yMax, deltaY, u, uMin, uMax, vol, yDig, m)
 rmse = sqrt(mean((yref - y).^2));              % sqrt(mean((yref_k - y_k)^2))
 vY  = max(max(y - yMax, yMin - y), 0);         % distance of y_k outside [yMin, yMax]
 vDy = max(abs(diff(y)) - deltaY(2:end), 0);    % excess of |y_k - y_{k-1}| over deltaY, k >= 1
@@ -274,6 +284,19 @@ nViolDy = nnz(vDy); maxViolDy = max([0; vDy]);
 nViolU  = nnz(vU);  maxViolU  = max([0; vU]);
 hasZon = ~all(isnan(vol));
 hasDig = ~all(isnan(yDig));
+inside = m <= 1 + containTol();                % theta* in Z_k  <=>  m_k <= 1
+fracContained = NaN; firstExit = NaN;
+if hasZon
+    fracContained = mean(inside);
+    kOut = find(~inside, 1) - 1;               % step index k = row - 1
+    if ~isempty(kOut), firstExit = kOut; end
+end
+end
+
+% m_k <= 1 + containTol counts as contained: the logged zonotopes have 9
+% significant digits (%.9g), so a theta* on the boundary must not flicker.
+function tol = containTol()
+tol = 1e-6;
 end
 
 % The summary is computed from the exact doubles, the run files hold y and
@@ -334,16 +357,27 @@ decorateTracking(ax, runsG, stepsG);
 linkaxes(ax, "x");
 
 if any(runsG.hasZon)
-    ax = newAxes("Zonotope: " + label, 2);
-    rowfun(@(t, vol, dist, viol) plotZonotopeDiag(ax, t, vol, dist, runColor(viol(1), overlay)), stepsG, ...
-        GroupingVariables="runId", InputVariables=["t", "vol", "centreDist", "violating"], ...
+    ax = newAxes("Zonotope: " + label, 3);
+    rowfun(@(t, vol, e, m, viol) plotZonotopeDiag(ax, t, vol, e, m, runColor(viol(1), overlay)), stepsG, ...
+        GroupingVariables="runId", InputVariables=["t", "vol", "e", "m", "violating"], ...
         OutputFormat="cell");
-    ax(1).YScale = "log";              % set explicitly: plot under hold on keeps the scale
+    set(ax([1 3]), YScale="log");      % set explicitly: plot under hold on keeps the scale
     ylabel(ax(1), 'Vol(Z_k) / Vol(Z_0)');
     title(ax(1), 'Zonotope volume, relative to step 0 (steps with zero volume are not drawn)');
-    ylabel(ax(2), '||c_k - \theta^*||_2');
-    title(ax(2), 'Distance between the centre (nominal model) and the true parameters');
-    xlabel(ax(2), 'time [s]');
+    yline(ax(2), 1, 'k:', 'edge of the initial hull', LineWidth=1.5);
+    ylabel(ax(2), '||D_G^{-1}(c_k - \theta^*)||_\infty');
+    title(ax(2), 'Centre error, relative to the initial interval hull');
+    yline(ax(3), 1, 'k:', '\theta^* \in Z_k below', LineWidth=1.5);
+    ylabel(ax(3), 'm_k');
+    if height(runsG) > 1
+        title(ax(3), sprintf(['Containment m_k (\\theta^* \\in Z_k iff m_k \\leq 1; m_k = \\infty drawn at %g): ' ...
+            '%d of %d runs always contain \\theta^*'], mInfPlot(), nnz(isnan(runsG.firstExit)), height(runsG)));
+    else
+        title(ax(3), sprintf(['Containment m_k (\\theta^* \\in Z_k iff m_k \\leq 1; m_k = \\infty drawn at %g): ' ...
+            '%.0f%% of steps contain \\theta^*, first exit at k = %s'], mInfPlot(), 100 * runsG.fracContained, ...
+            string(runsG.firstExit)));   % "NaN": theta* never leaves
+    end
+    xlabel(ax(3), 'time [s]');
     linkaxes(ax, "x");
 end
 end
@@ -355,9 +389,16 @@ h = [plot(ax(1), t, y, Color=color, LineWidth=1), ...
      plot(ax(3), t, u, Color=color, LineWidth=1)];
 end
 
-function h = plotZonotopeDiag(ax, t, vol, dist, color)
+function h = plotZonotopeDiag(ax, t, vol, e, m, color)
+m(isinf(m)) = mInfPlot();              % theta* outside the affine hull of Z_k
 h = [plot(ax(1), t, vol, Color=color, LineWidth=1), ...
-     plot(ax(2), t, dist, Color=color, LineWidth=1)];
+     plot(ax(2), t, e, Color=color, LineWidth=1), ...
+     plot(ax(3), t, m, Color=color, LineWidth=1)];
+end
+
+% Where m_k = Inf is drawn on the log axis (a log axis cannot show Inf).
+function v = mInfPlot()
+v = 1e3;
 end
 
 % Reference and bounds, drawn once per group from its first run, after
@@ -392,16 +433,20 @@ else
 end
 end
 
-% Tracking error and converter codes of one run.
+% Tracking error, converter codes and, for passive learning, one band per
+% uncertain parameter: the interval hull c_k(i) +- d_i(k) of Z_k and theta*_i.
 function h = plotDetail(S, file)
 [~, name, ext] = fileparts(file);
 hasDig = ~all(isnan(S.yMeasDigLog));
-ax = newAxes("Detail: " + name + ext, 1 + 2 * hasDig);
+hasZon = ~all(isnan(S.vol));
+n = 0;
+if hasZon, n = numel(S.thetaCenter{1}); end
+ax = newAxes("Detail: " + name + ext, 1 + 2 * hasDig + n);
 
-e = S.yref - S.yMeasLog;                       % e_k = yref_k - y_k
-eMean = mean(e);
-eRMSE = sqrt(mean(e.^2));
-h = plot(ax(1), S.t, e, LineWidth=1.5);
+err = S.yref - S.yMeasLog;                     % yref_k - y_k
+eMean = mean(err);
+eRMSE = sqrt(mean(err.^2));
+h = plot(ax(1), S.t, err, LineWidth=1.5);
 yline(ax(1), eMean, 'r--', num2str(eMean), LineWidth=1.5);
 yline(ax(1), eRMSE, 'k:', num2str(eRMSE), LineWidth=1.5);
 legend(ax(1), 'e_k = y^*_k - y_k', 'Mean', 'RMSE');
@@ -413,6 +458,23 @@ if hasDig
     stairs(ax(3), S.t, S.uAppliedDigLog, LineWidth=1.5);
     ylabel(ax(3), 'DAC code'); title(ax(3), 'Applied input, digital');
 end
+
+if hasZon
+    C  = [S.thetaCenter{:}];                   % n x T
+    D  = [S.d{:}];                             % n x T
+    Th = [S.thetaTrue{:}];                     % n x T
+    tb = [S.t; flipud(S.t)];                   % closed outline of the band
+    for i = 1:n
+        a = ax(1 + 2 * hasDig + i);
+        fill(a, tb, [C(i,:)' - D(i,:)'; flipud(C(i,:)' + D(i,:)')], [0 0.4470 0.7410], ...
+            FaceAlpha=0.25, EdgeColor="none");
+        plot(a, S.t, C(i,:), Color=[0 0.4470 0.7410], LineWidth=1);
+        plot(a, S.t, Th(i,:), 'k--', LineWidth=1.5);
+        ylabel(a, sprintf('\\theta_%d', i));
+        legend(a, 'c_k \pm d(k)', 'c_k', '\theta^*', Location="best");
+    end
+    title(ax(2 + 2 * hasDig), 'Interval hull of Z_k per uncertain parameter');
+end
 xlabel(ax(end), 'time [s]');
 linkaxes(ax, "x");
 end
@@ -422,7 +484,14 @@ end
 function plotComparison(runs)
 runs.label = string(runs.label);
 paired = checkPairing(runs);
-ax = newAxes("Comparison", 1 + 3 * paired);
+metricNames = ["maxViolY", "maxViolDy", "rmse"];
+labels = ["Largest excursion outside [y_{min}, y_{max}]", ...
+          "Largest excess of |\Deltay| over \Deltay_{max}", "RMSE"];
+if any(runs.hasZon)                    % groups without a zonotope plot nothing here
+    metricNames(end+1) = "fracContained";
+    labels(end+1) = "Fraction of steps with \theta^* \in Z_k";
+end
+ax = newAxes("Comparison", 1 + numel(metricNames) * paired);
 
 runs.isViolY  = double(runs.nViolY  > 0);
 runs.isViolDy = double(runs.nViolDy > 0);
@@ -435,9 +504,6 @@ ylabel(ax(1), 'Runs with violations');
 title(ax(1), sprintf('%s runs per experiment', strjoin(string(cnt.GroupCount'), "/")));
 
 if ~paired, return; end
-metricNames = ["maxViolY", "maxViolDy", "rmse"];
-labels = ["Largest excursion outside [y_{min}, y_{max}]", ...
-          "Largest excess of |\Deltay| over \Deltay_{max}", "RMSE"];
 for m = 1:numel(metricNames)
     a = ax(m + 1);
     rowfun(@(r, v, lbl) plot(a, r, v, 'o-', LineWidth=1.2, DisplayName=lbl(1)), runs, ...

@@ -8,7 +8,7 @@ m = zeros(1, nSim);
 d = reshape(sum(abs(gens), 2), n, nSim);
 
 % Normalized infty norm error over time
-e = vecnorm(diag(d(:,1))*(thetaTrues - centers), inf);
+e = vecnorm((thetaTrues - centers) ./ d(:,1), inf);    % D_G^-1 (theta* - c_k), D_G = diag(d(:,1))
 
 f = [zeros(ng,1); 1];
 lb = [-inf(ng, 1); 0];
