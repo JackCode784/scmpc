@@ -46,8 +46,9 @@
 %               Delta y or u.
 %   per run   : "Detail" (tracking error, ADC/DAC codes, interval hull of
 %               Z_k per uncertain parameter), with opts.detail.
-%   several groups: "Comparison", paired by run index (same seed = same
-%               true plants), checked against the summaries' plant parameters.
+%   paired groups: "Comparison", one per set of groups with the same runs
+%               and the same true plants (same seed, plant model and
+%               system, checked on the summaries' plant parameters).
 %
 % Metrics are recomputed from the run files with the formulas of
 % testMain.cpp, and checked against the summary files when there are any.
@@ -80,8 +81,9 @@ if opts.detail
         plotDetail(runs(r, :));
     end
 end
-if numel(groups) > 1
-    plotComparison(runs);
+clusters = pairedClusters(runs);
+for c = 1:numel(clusters)
+    plotComparison(runs(ismember(runs.group, clusters{c}), :));
 end
 
 if nargout > 0, varargout = {runs}; end
@@ -245,11 +247,8 @@ end
 % and, for passive learning, containment: the fraction of steps with
 % theta* in Z_k, and the first step k without it (NaN: never left).
 function s = metrics(T)
-y = T.yMeasLog; u = T.uAppliedLog;
-s.rmse = sqrt(mean((T.yref - y).^2));                     % sqrt(mean((yref_k - y_k)^2))
-vY  = max(max(y - T.yMax, T.yMin - y), 0);                % distance of y_k outside [yMin, yMax]
-vDy = max(abs(diff(y)) - T.deltaY(2:end), 0);             % excess of |y_k - y_{k-1}| over deltaY, k >= 1
-vU  = max(max(u - T.uMax, T.uMin - u), 0);                % distance of u_k outside [uMin, uMax]
+s.rmse = sqrt(mean((T.yref - T.yMeasLog).^2));            % sqrt(mean((yref_k - y_k)^2))
+[vY, vDy, vU] = violations(T);
 s.nViolY  = nnz(vY);  s.maxViolY  = max([0; vY]);
 s.nViolDy = nnz(vDy); s.maxViolDy = max([0; vDy]);
 s.nViolU  = nnz(vU);  s.maxViolU  = max([0; vU]);
@@ -264,26 +263,46 @@ if s.hasZon
 end
 end
 
+% Constraint violations per step, as in testMain.cpp; 0 where satisfied.
+function [vY, vDy, vU] = violations(T)
+y = T.yMeasLog; u = T.uAppliedLog;
+vY  = max(max(y - T.yMax, T.yMin - y), 0);                % distance of y_k outside [yMin, yMax]
+vDy = max(abs(diff(y)) - T.deltaY(2:end), 0);             % excess of |y_k - y_{k-1}| over deltaY, k >= 1
+vU  = max(max(u - T.uMax, T.uMin - u), 0);                % distance of u_k outside [uMin, uMax]
+end
+
 % m_k <= 1 + containTol counts as contained: the logged zonotopes have 9
 % significant digits (%.9g), so a theta* on the boundary must not flicker.
 function tol = containTol()
 tol = 1e-6;
 end
 
-% The summary is computed from the exact doubles, the run files hold y and
-% the bounds printed with %f (1e-6), and the summary prints %.6e: allow
-% for both. A count can differ only for a sample within 1e-6 of a bound.
+% The summary is computed from the exact doubles, the run files from y
+% and the bounds printed with %f, i.e. on a 1e-6 grid, each off by up to
+% 5e-7; the summary prints %.6e.
+% - Values (RMSE, largest violations) must agree within 2e-6 plus the
+%   summary's relative precision.
+% - A recomputed violation v is a difference of two printed values, so the
+%   true one lies within 1e-6 of it. v > 1.5e-6 (i.e. >= 2e-6 on the grid)
+%   is surely a violation, v > 0 possibly one: the summary's count must lie
+%   between the two counts. (Pendulum run 5 of seed 1 has |dy| printed as
+%   exactly deltaY, which double arithmetic makes 0.01 + 8.7e-18.)
 function checkSummary(runs)
 R = runs(~isnan(runs.summary_rmse), :);
-if height(R) == 0, return; end
-near = @(a, b) abs(a - b) <= 2e-6 + 1e-6 * abs(b);
-bad = ~near(R.rmse, R.summary_rmse) ...
-    | ~near(R.maxViolY, R.summary_maxViolY) | R.nViolY ~= R.summary_nViolY ...
-    | ~near(R.maxViolDy, R.summary_maxViolDy) | R.nViolDy ~= R.summary_nViolDy;
+near    = @(a, b) abs(a - b) <= 2e-6 + 1e-6 * abs(b);
+between = @(v, n) nnz(v > 1.5e-6) <= n && n <= nnz(v > 0);
+bad = false(height(R), 1);
+for r = 1:height(R)
+    [vY, vDy] = violations(R.data{r});
+    bad(r) = ~near(R.rmse(r), R.summary_rmse(r)) ...
+        || ~near(R.maxViolY(r),  R.summary_maxViolY(r))  || ~between(vY,  R.summary_nViolY(r)) ...
+        || ~near(R.maxViolDy(r), R.summary_maxViolDy(r)) || ~between(vDy, R.summary_nViolDy(r));
+end
 if any(bad)
     warning('plotSim:summaryMismatch', ...
         'Metrics from the run files differ from the summary for: %s.', ...
         strjoin(R.label(bad) + " run " + R.run(bad), ", "));
+end
 end
 end
 
@@ -446,7 +465,7 @@ end
 % Several groups: runs with violations per group, and per-run metrics
 % paired by run index.
 function plotComparison(runs)
-paired = checkPairing(runs);
+runs.group = removecats(runs.group);   % only this set's groups
 metricNames = ["maxViolY", "maxViolDy", "rmse"];
 labels = ["Largest excursion outside [y_{min}, y_{max}]", ...
           "Largest excess of |\Deltay| over \Deltay_{max}", "RMSE"];
@@ -454,7 +473,7 @@ if any(runs.hasZon)                    % groups without a zonotope plot nothing 
     metricNames(end+1) = "fracContained";
     labels(end+1) = "Fraction of steps with \theta^* \in Z_k";
 end
-ax = newAxes("Comparison", 1 + numel(metricNames) * paired);
+ax = newAxes("Comparison: " + strjoin(string(categories(runs.group)), ", "), 1 + numel(metricNames));
 
 runs.isViolY  = double(runs.nViolY  > 0);
 runs.isViolDy = double(runs.nViolDy > 0);
@@ -466,7 +485,6 @@ legend(ax(1), 'y outside [y_{min}, y_{max}]', '|\Deltay| > \Deltay_{max}', 'u ou
 ylabel(ax(1), 'Runs with violations');
 title(ax(1), sprintf('%s runs per experiment', strjoin(string(cnt.GroupCount'), "/")));
 
-if ~paired, return; end
 groups = categories(runs.group);
 for m = 1:numel(metricNames)
     a = ax(m + 1);
@@ -480,24 +498,34 @@ end
 xlabel(ax(end), 'Run (same true plant in every experiment)');
 end
 
-% Paired comparison is valid when every group has the same runs and, where
-% summaries exist, the same plant parameters for each run.
-function paired = checkPairing(runs)
-[G, labels] = findgroups(runs.label);
-runSets = splitapply(@(r) {r}, runs.run, G);          % runs is sorted by group, run
-paired = all(cellfun(@(r) isequal(r, runSets{1}), runSets));
-if ~paired
-    warning('plotSim:notPaired', ['The experiments have different runs, so they are not paired; ' ...
-        'only the violation counts are compared. Select common runs with opts.runs.']);
-    return;
+% Groups that can be compared run by run: the same run indices and, per
+% run, the same plant parameters (from the summaries), i.e. the same seed,
+% plant model and system. Returns one cell of group names per set of at
+% least two such groups; plotSim() without tags finds every experiment in
+% the folder, and unrelated ones are simply not compared. Groups without a
+% summary (fileName mode) cannot be checked: they form one set, paired by
+% run index only.
+function clusters = pairedClusters(runs)
+groups = categories(runs.group);
+key = strings(numel(groups), 1);
+for g = 1:numel(groups)
+    R = runs(runs.group == groups{g}, :);       % sorted by run
+    P = vertcat(R.plantParams{:});
+    if size(P, 1) ~= height(R)
+        key(g) = "unchecked";
+    else
+        key(g) = mat2str([R.run, P], 17);        % identical runs and plants <=> identical key
+    end
 end
-params = splitapply(@(p) {vertcat(p{:})}, runs.plantParams, G);
-if any(cellfun(@(p) size(p, 1), params) ~= numel(runSets{1}))
-    warning('plotSim:pairingUnchecked', ['No summary for some experiments: pairing by run index ' ...
-        'assumed, plant parameters not checked.']);
-elseif ~all(cellfun(@(p) isequal(p, params{1}), params))
-    paired = false;
-    warning('plotSim:notPaired', ['%s: the true plants differ for the same run index ' ...
-        '(different seed, plant model or system), so the runs are not paired.'], strjoin(labels, ", "));
+[~, ~, id] = unique(key, "stable");
+clusters = {};
+for c = 1:max(id)
+    members = groups(id == c);
+    if numel(members) < 2, continue; end
+    if key(find(id == c, 1)) == "unchecked"
+        warning('plotSim:pairingUnchecked', ['%s: no summary, so the runs are paired by run ' ...
+            'index only; the plant parameters are not checked.'], strjoin(members, ", "));
+    end
+    clusters{end+1} = members; %#ok<AGROW>
 end
 end
