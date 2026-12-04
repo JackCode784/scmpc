@@ -89,18 +89,28 @@ constexpr int WORD_LENGTH = 18;
    ====================================================================== */
 #if ACTIVE_SYSTEM == SYSTEM_SIMPLE
 #define SYSTEM_FILE "systems/system_simple.h"
+#define ACTIVE_SYS_TAG "simple"
 #elif ACTIVE_SYSTEM == SYSTEM_BENCHMARK
 #define SYSTEM_FILE "systems/system_benchmark.h"
+#define ACTIVE_SYS_TAG "benchmark"
 #elif ACTIVE_SYSTEM == SYSTEM_MILANO
 #define SYSTEM_FILE "systems/system_milano.h"
-#elif ACTIVE_SYSTEM == SYSTEM_BUCK || ACTIVE_SYSTEM == SYSTEM_BUCK_LOSS
+#define ACTIVE_SYS_TAG "milano"
+#elif ACTIVE_SYSTEM == SYSTEM_BUCK
 #define SYSTEM_FILE "systems/system_buck.h"
+#define ACTIVE_SYS_TAG "buck"
+#elif ACTIVE_SYSTEM == SYSTEM_BUCK_LOSS
+#define SYSTEM_FILE "systems/system_buck.h"
+#define ACTIVE_SYS_TAG "buckloss"
 #elif ACTIVE_SYSTEM == SYSTEM_BUCK_ALBERTO
 #define SYSTEM_FILE "systems/system_alberto.h"
+#define ACTIVE_SYS_TAG "alberto"
 #elif ACTIVE_SYSTEM == SYSTEM_GAIN_DEMO
 #define SYSTEM_FILE "systems/system_gain_demo.h"
+#define ACTIVE_SYS_TAG "demo"
 #elif ACTIVE_SYSTEM == SYSTEM_INVERTED_PENDULUM
 #define SYSTEM_FILE "systems/system_pendulum.h"
+#define ACTIVE_SYS_TAG "pendulum"
 #else
 #error "Unrecognized ACTIVE_SYSTEM."
 #endif

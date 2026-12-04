@@ -108,13 +108,15 @@ int main(void)
      * compensation, latency NN% of the period) or "_dc" (compensation) - so
      * that the three cases' files sit side by side. */
     char ctrlTag[48];
+    snprintf(ctrlTag, sizeof ctrlTag, "%s", ACTIVE_SYS_TAG);
+
     #ifdef DELAY_COMPENSATION
-    snprintf(ctrlTag, sizeof ctrlTag, "%s_dc", TB_CTRL_TAG);
+    snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_%s_dc", TB_CTRL_TAG);
     #else
     if (testbench_settings::computeDelayFraction == 0.0)
-        snprintf(ctrlTag, sizeof ctrlTag, "%s", TB_CTRL_TAG);
+        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_%s", TB_CTRL_TAG);
     else
-        snprintf(ctrlTag, sizeof ctrlTag, "%s_lat%d", TB_CTRL_TAG, int(testbench_settings::computeDelayFraction * 100.0 + 0.5));
+        snprintf(ctrlTag + strlen(ctrlTag), sizeof ctrlTag - strlen(ctrlTag), "_%s_lat%d", TB_CTRL_TAG, int(testbench_settings::computeDelayFraction * 100.0 + 0.5));
     #endif
 
     /* CTRL_MODE tag */
