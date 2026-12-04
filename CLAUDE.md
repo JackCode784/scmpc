@@ -55,8 +55,9 @@ g++ -std=c++14 -O2 -I <stub_dir> -I <ap_types>/include -I . -o sim *.cpp && ./si
 - The default `setup.h` is floating point with `CONVERSIONS_MODE`, `NRMLZ`, `USE_SCENS_COST` and `USE_SCENS_CONSTR`, and `CTRL_MODE_PL` (the current work is passive learning, see "Passive learning" below). For hardware, also uncomment `FIXED`.
 - The pendulum in fixed point requires `NRMLZ` (there is an `#error` otherwise).
 - **Output location.** Floating-point builds write into `FloatSimulations/` (created if missing). Fixed-point builds write into the working directory, which in Vitis is `.../hls/csim/build`.
-  - `testbench_settings::nRuns == 1` writes `output.txt` (plotted by `plotOutputCpp.m`).
-  - `nRuns > 1` writes `runs_<ctrl>_<plant>_<NNN>.txt` plus `..._summary.txt` (plotted by `plotMultipleOutputsCpp.m`; `opts.isVitisSim` selects the Vitis folder).
+  - `testbench_settings::nRuns == 1` writes `output.txt`.
+  - `nRuns > 1` writes `runs_<ctrl>_<plant>_<NNN>.txt` plus `..._summary.txt`.
+  - `plotSim.m` plots both (see its header; `opts.isVitisSim` selects the Vitis folder, per tag). It reads every selected run into two tables, `runs` (one row per run) and `steps` (one row per step), linked by `runId`, and builds every figure from them with table operations (`join`, `rowfun`, `groupsummary`, `findgroups`/`splitapply`). It recomputes the metrics from the run files and checks them against the summaries. It replaces `plotOutputCpp.m` and `plotMultipleOutputsCpp.m`.
   - `<ctrl>` is `scen`, `scencost`, `scenconstr` or `noscen`, plus `_dc` (delay compensation) or `_latNN` (emulated latency), plus the control mode `_scmpc`, `_pl` or `_al`. `<plant>` is `nl` or `arx`. Example: `runs_scen_pl_nl_001.txt`.
 
 ### Configuration is by editing headers, not compiler flags

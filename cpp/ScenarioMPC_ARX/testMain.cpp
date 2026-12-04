@@ -26,14 +26,14 @@
  * ------------
  * Floating-point builds write into FloatSimulations/ (created if missing),
  * relative to the working directory; fixed-point builds into the working
- * directory itself, i.e. Vitis' csim/build folder, where plot*Cpp.m with
+ * directory itself, i.e. Vitis' csim/build folder, where plotSim.m with
  * isVitisSim and the co-simulation check below look for them (TB_OUT_DIR).
  * testbench_settings::nRuns == 1: "output.txt", one row per step (format unchanged; the
- *              columns depend on the compilation mode) - plotOutputCpp.m.
+ *              columns depend on the compilation mode) - plotSim.m.
  * testbench_settings::nRuns  > 1: "runs_<ctrl>_<plant>_<run>.txt", same format, one per run,
  *              plus "runs_<ctrl>_<plant>_summary.txt", one row per run with
  *              the true plant parameters and constraint-violation metrics -
- *              plotMultipleOutputsCpp.m. <ctrl> is scen / scencost /
+ *              plotSim.m. <ctrl> is scen / scencost /
  *              scenconstr / noscen (from USE_SCENS_COST/USE_SCENS_CONSTR)
  *              and <plant> is PLANT_TAG (plant.h), so builds with and
  *              without scenarios write side by side, never over each other.

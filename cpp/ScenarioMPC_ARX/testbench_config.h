@@ -5,8 +5,8 @@
 namespace testbench_settings
 {
     /** Number of closed-loop simulations. 1 = the classic single run, written
-     *  to output.txt (plotOutputCpp.m); more = one file per run plus a summary
-     *  (plotMultipleOutputsCpp.m). */
+     *  to output.txt; more = one file per run plus a summary. Both are
+     *  plotted by plotSim.m. */
     constexpr int nRuns = 10;
 
     /**

@@ -1,0 +1,468 @@
+%% Plot closed-loop simulations of testMain.cpp
+% Replaces plotOutputCpp.m and plotMultipleOutputsCpp.m.
+%
+% Every run selected is read once into two tables, and every figure is
+% built from them with table operations (join, rowfun, groupsummary,
+% findgroups/splitapply):
+%   runs  : one row per run   (group, tag, run, file, summary, metrics)
+%   steps : one row per step of every run (the run file's columns, k, t)
+% They are linked by runId. A "group" is one experiment: one tag read from
+% one folder (float or Vitis), labelled e.g. "scen_pl_nl (float)".
+%
+% Usage
+%   plotSim()                                   every *_summary.txt in FloatSimulations
+%   plotSim(struct(tags="scen_pl_nl"))          one experiment, all runs overlaid
+%   plotSim(struct(tags=["scen_pl_nl" "scen_scmpc_nl"]))   paired comparison
+%   plotSim(struct(tags=["scen_pl_nl" "scen_pl_nl"], isVitisSim=[false true]))
+%                                               float vs fixed point, paired
+%   plotSim(struct(tags="scen_pl_nl", runs=6))  run 6 only, with detail figures
+%   plotSim(struct(fileName="output.txt"))      a single file (testbench nRuns == 1)
+%   [runs, steps] = plotSim(...)                the tables, for further analysis
+%
+% Options (all optional)
+%   isVitisSim : logical, scalar or one per tag (or per file). false reads
+%                FloatSimulations in the current folder, true the Vitis
+%                csim build folder. Default false. Without tags: the
+%                summaries of every folder listed.
+%   tags       : string array of <ctrl>_<plant> tags, e.g. "scen_pl_nl".
+%                Default: every runs_*_summary.txt found; if there is
+%                none, output.txt.
+%   fileName   : string array of run files (name in the folder, or a full
+%                path). Overrides tags. The tag and the run index are
+%                taken from the name runs_<tag>_<NNN>.txt; any other name
+%                (output.txt) is its own tag, run 0.
+%   runs       : run indices to keep (default: all).
+%   detail     : true adds one detail figure per run. Default: true only
+%                when exactly one run is selected.
+%
+% Figures
+%   per group : "Tracking" (y, Delta y, u); "Zonotope" (passive learning
+%               only: relative volume, centre distance). Several runs are
+%               overlaid, red when the run violates a constraint on y,
+%               Delta y or u.
+%   per run   : "Detail" (tracking error, ADC/DAC codes), with opts.detail.
+%   several groups: "Comparison", paired by run index (same seed = same
+%               true plants), checked against the summaries' plant parameters.
+%
+% Metrics are recomputed from the run files with the formulas of
+% testMain.cpp, and checked against the summary files when there are any.
+function varargout = plotSim(opts)
+if nargin < 1, opts = struct(); end
+opts = withDefaults(opts);
+
+runs = listRuns(opts);
+if ~isempty(opts.runs)
+    runs = runs(ismember(runs.run, opts.runs), :);
+end
+if height(runs) == 0
+    error('plotSim:noRuns', 'No run selected (check opts.tags, opts.fileName, opts.runs).');
+end
+runs.group = removecats(runs.group);   % groups emptied by opts.runs
+runs = sortrows(runs, ["group", "run"]);
+runs.runId = (1:height(runs))';
+if isempty(opts.detail), opts.detail = height(runs) == 1; end
+
+% Read every file once; one table per run, stacked into the long table.
+perRun = rowfun(@readRun, runs, InputVariables=["file", "runId"], OutputFormat="cell");
+steps = vertcat(perRun{:});
+
+% Per-run metrics, then the per-run flags back onto the steps.
+runs = join(runs, runMetrics(steps), Keys="runId");
+checkSummary(runs);
+runs.violating = runs.nViolY > 0 | runs.nViolDy > 0 | runs.nViolU > 0;
+steps = join(steps, runs(:, ["runId", "group", "violating"]), Keys="runId");
+
+groups = categories(runs.group);
+for g = 1:numel(groups)
+    plotGroup(runs(runs.group == groups{g}, :), steps(steps.group == groups{g}, :));
+end
+
+if opts.detail
+    rowfun(@(id, f) plotDetail(steps(steps.runId == id, :), f), runs, ...
+        InputVariables=["runId", "file"], OutputFormat="cell");
+end
+
+if numel(groups) > 1
+    plotComparison(runs);
+end
+
+if nargout > 0, varargout = {runs, steps}; end
+end
+
+
+%% ---------------------------------------------------------------------
+%  Options and file selection
+%  ---------------------------------------------------------------------
+function opts = withDefaults(opts)
+defaults = {"isVitisSim", false; "tags", strings(0); "fileName", strings(0); ...
+            "runs", []; "detail", []};
+for i = 1:size(defaults, 1)
+    if ~isfield(opts, defaults{i, 1}) || isempty(opts.(defaults{i, 1}))
+        opts.(defaults{i, 1}) = defaults{i, 2};
+    end
+end
+opts.tags = string(opts.tags);
+opts.fileName = string(opts.fileName);
+opts.isVitisSim = logical(opts.isVitisSim);
+end
+
+function d = simFolder(isVitisSim)
+if isVitisSim
+    d = fullfile("..", "..", "vitis", "scmpc-controller2026", "scmpc-controller2026", "hls", "csim", "build");
+else
+    d = fullfile(pwd, "FloatSimulations");
+end
+end
+
+% One row per run: group, label, tag, isVitisSim, run, file, plantParams
+% and the summary's metrics (summary_*; NaN without a summary).
+function runs = listRuns(opts)
+if ~isempty(opts.fileName)
+    runs = runsFromFiles(opts.fileName, expandTo(opts.isVitisSim, numel(opts.fileName), "fileName"));
+else
+    tags = opts.tags;
+    if isempty(tags)
+        % Discover the experiments in every folder asked for.
+        tags = strings(0, 1); src = false(0, 1);
+        for v = unique(opts.isVitisSim(:))'
+            s = dir(fullfile(simFolder(v), "runs_*_summary.txt"));
+            found = extractBetween(string({s.name})', "runs_", "_summary.txt");
+            tags = [tags; found]; src = [src; repmat(v, numel(found), 1)]; %#ok<AGROW>
+        end
+        if isempty(tags)
+            f = fullfile(simFolder(opts.isVitisSim(1)), "output.txt");
+            if ~isfile(f)
+                error('plotSim:noFiles', 'No runs_*_summary.txt and no output.txt in %s.', fileparts(f));
+            end
+            tags = strings(0, 1);
+            files = f; src = opts.isVitisSim(1);
+        end
+    else
+        src = expandTo(opts.isVitisSim, numel(tags), "tags");
+    end
+    if isempty(tags)                   % no summary: output.txt
+        runs = runsFromFiles(files, src);
+    else
+        parts = arrayfun(@(i) runsFromSummary(tags(i), src(i)), (1:numel(tags))', UniformOutput=false);
+        runs = vertcat(parts{:});
+    end
+end
+% Groups keep the order in which they were asked for.
+runs.group = categorical(runs.label, unique(runs.label, "stable"));
+end
+
+function v = expandTo(v, n, what)
+v = v(:);
+if isscalar(v), v = repmat(v, n, 1); end
+if numel(v) ~= n
+    error('plotSim:isVitisSim', 'opts.isVitisSim must be a scalar or have one entry per %s.', what);
+end
+end
+
+function label = groupLabel(tag, isVitisSim)
+src = ["float"; "fixed"];
+label = tag(:) + " (" + src(1 + isVitisSim(:)) + ")";
+end
+
+function R = runsFromSummary(tag, isVitisSim)
+d = simFolder(isVitisSim);
+f = fullfile(d, "runs_" + tag + "_summary.txt");
+if ~isfile(f), error('plotSim:noSummary', 'Summary not found: %s', f); end
+S = readtable(f, VariableNamingRule="preserve");
+
+metricNames = ["maxViolY", "nViolY", "maxViolDy", "nViolDy", "rmse"];
+% Every other column (theta1.., l, m for the pendulum) describes the plant.
+paramNames = setdiff(string(S.Properties.VariableNames), ["run", metricNames], "stable");
+
+n = height(S);
+R = table(repmat(groupLabel(tag, isVitisSim), n, 1), repmat(tag, n, 1), ...
+          repmat(isVitisSim, n, 1), S.run, ...
+          fullfile(d, "runs_" + tag + "_" + compose("%03d", S.run) + ".txt"), ...
+          num2cell(S{:, paramNames}, 2), ...
+          VariableNames=["label", "tag", "isVitisSim", "run", "file", "plantParams"]);
+for m = metricNames
+    R.("summary_" + m) = S.(m);
+end
+end
+
+function R = runsFromFiles(files, isVitisSim)
+n = numel(files);
+files = files(:); isVitisSim = isVitisSim(:);
+tag = strings(n, 1); run = zeros(n, 1);
+for i = 1:n
+    if ~isfile(files(i)), files(i) = fullfile(simFolder(isVitisSim(i)), files(i)); end
+    if ~isfile(files(i)), error('plotSim:noFile', 'File not found: %s', files(i)); end
+    [~, name] = fileparts(char(files(i)));
+    tok = regexp(name, '^runs_(.+)_(\d+)$', 'tokens', 'once');
+    if isempty(tok)
+        tag(i) = name;                     % e.g. "output"
+    else
+        tag(i) = tok{1}; run(i) = str2double(tok{2});
+    end
+end
+R = table(groupLabel(tag, isVitisSim), tag, isVitisSim, run, files, repmat({[]}, n, 1), ...
+          VariableNames=["label", "tag", "isVitisSim", "run", "file", "plantParams"]);
+for m = ["maxViolY", "nViolY", "maxViolDy", "nViolDy", "rmse"]
+    R.("summary_" + m) = NaN(n, 1);
+end
+end
+
+
+%% ---------------------------------------------------------------------
+%  Reading and metrics
+%  ---------------------------------------------------------------------
+% One run file as a table with a fixed set of variables, so that runs of
+% different modes stack: missing digital columns are NaN, missing zonotope
+% columns NaN / empty cells. Adds runId, k, t and centreDist.
+function T = readRun(file, runId)
+T = readtable(file, VariableNamingRule="preserve", Delimiter=" ");
+h = height(T);
+names = T.Properties.VariableNames;
+
+if ~ismember('uAppliedDigLog', names)          % no CONVERSIONS_MODE
+    T.uAppliedDigLog = NaN(h, 1);
+    T.yMeasDigLog = NaN(h, 1);
+end
+
+if ismember('vol', names)                      % CTRL_MODE_PL / CTRL_MODE_AL
+    % Matrices are written as MATLAB literals without spaces: "[a;b]", "[a,b;c,d]".
+    T.thetaCenter = cellfun(@str2num, T.thetaCenter, UniformOutput=false);   % nUnc x 1
+    T.thetaGens   = cellfun(@str2num, T.thetaGens,   UniformOutput=false);   % nUnc x nGens
+    T.thetaTrue   = cellfun(@str2num, T.thetaTrue,   UniformOutput=false);   % nUnc x 1
+    % ||c_k - theta*||_2, physical units
+    T.centreDist = cellfun(@(c, th) norm(c - th), T.thetaCenter, T.thetaTrue);
+else
+    T.vol = NaN(h, 1);
+    T.thetaCenter = cell(h, 1);
+    T.thetaGens = cell(h, 1);
+    T.thetaTrue = cell(h, 1);
+    T.centreDist = NaN(h, 1);
+end
+
+T.runId = repmat(runId, h, 1);
+T.k = (0:h-1)';
+T.t = T.Ts .* T.k;                             % t_k = k Ts  [s]
+
+T = T(:, ["runId", "k", "t", "uAppliedLog", "yMeasLog", "yref", "uMin", "uMax", ...
+          "yMin", "yMax", "deltaY", "uAppliedDigLog", "yMeasDigLog", ...
+          "vol", "thetaCenter", "thetaGens", "thetaTrue", "centreDist", "Ts"]);
+end
+
+% One row per run (rowfun over the steps grouped by runId).
+function M = runMetrics(steps)
+M = rowfun(@metrics, steps, GroupingVariables="runId", ...
+    InputVariables=["yMeasLog", "yref", "yMin", "yMax", "deltaY", "uAppliedLog", ...
+                    "uMin", "uMax", "vol", "yMeasDigLog"], ...
+    NumOutputs=9, OutputVariableNames=["rmse", "nViolY", "maxViolY", "nViolDy", ...
+                    "maxViolDy", "nViolU", "maxViolU", "hasZon", "hasDig"]);
+M = removevars(M, "GroupCount");
+end
+
+% Same definitions as testMain.cpp (summary file), plus the input bounds.
+function [rmse, nViolY, maxViolY, nViolDy, maxViolDy, nViolU, maxViolU, hasZon, hasDig] = ...
+        metrics(y, yref, yMin, yMax, deltaY, u, uMin, uMax, vol, yDig)
+rmse = sqrt(mean((yref - y).^2));              % sqrt(mean((yref_k - y_k)^2))
+vY  = max(max(y - yMax, yMin - y), 0);         % distance of y_k outside [yMin, yMax]
+vDy = max(abs(diff(y)) - deltaY(2:end), 0);    % excess of |y_k - y_{k-1}| over deltaY, k >= 1
+vU  = max(max(u - uMax, uMin - u), 0);         % distance of u_k outside [uMin, uMax]
+nViolY  = nnz(vY);  maxViolY  = max([0; vY]);
+nViolDy = nnz(vDy); maxViolDy = max([0; vDy]);
+nViolU  = nnz(vU);  maxViolU  = max([0; vU]);
+hasZon = ~all(isnan(vol));
+hasDig = ~all(isnan(yDig));
+end
+
+% The summary is computed from the exact doubles, the run files hold y and
+% the bounds printed with %f (1e-6), and the summary prints %.6e: allow
+% for both. A count can differ only for a sample within 1e-6 of a bound.
+function checkSummary(runs)
+R = runs(~isnan(runs.summary_rmse), :);
+if height(R) == 0, return; end
+near = @(a, b) abs(a - b) <= 2e-6 + 1e-6 * abs(b);
+bad = ~near(R.rmse, R.summary_rmse) ...
+    | ~near(R.maxViolY, R.summary_maxViolY) | R.nViolY ~= R.summary_nViolY ...
+    | ~near(R.maxViolDy, R.summary_maxViolDy) | R.nViolDy ~= R.summary_nViolDy;
+if any(bad)
+    warning('plotSim:summaryMismatch', ...
+        'Metrics from the run files differ from the summary for: %s.', ...
+        strjoin(R.label(bad) + " run " + R.run(bad), ", "));
+end
+end
+
+
+%% ---------------------------------------------------------------------
+%  Figures
+%  ---------------------------------------------------------------------
+function c = runColor(violating, overlay)
+if ~overlay
+    c = [0 0.4470 0.7410];
+elseif violating
+    c = [0.8500 0.1 0.0980 0.8];       % RGBA: red
+else
+    c = [0 0.4470 0.7410 0.35];        % RGBA: semi-transparent blue
+end
+end
+
+function ax = newAxes(name, n)
+fig = figure(Name=name);
+tl = tiledlayout(fig, n, 1, TileSpacing="compact");
+ax = gobjects(n, 1);
+for i = 1:n
+    ax(i) = nexttile(tl);
+    hold(ax(i), "on"); grid(ax(i), "on");
+end
+end
+
+function txt = tex(s)
+txt = strrep(s, "_", " ");             % tags in TeX titles
+end
+
+% Tracking and, for passive learning, zonotope figures of one group.
+function plotGroup(runsG, stepsG)
+label = string(runsG.label(1));
+overlay = height(runsG) > 1;
+
+ax = newAxes("Tracking: " + label, 3);
+rowfun(@(t, y, u, viol) plotTracking(ax, t, y, u, runColor(viol(1), overlay)), stepsG, ...
+    GroupingVariables="runId", InputVariables=["t", "yMeasLog", "uAppliedLog", "violating"], ...
+    OutputFormat="cell");
+decorateTracking(ax, runsG, stepsG);
+linkaxes(ax, "x");
+
+if any(runsG.hasZon)
+    ax = newAxes("Zonotope: " + label, 2);
+    rowfun(@(t, vol, dist, viol) plotZonotopeDiag(ax, t, vol, dist, runColor(viol(1), overlay)), stepsG, ...
+        GroupingVariables="runId", InputVariables=["t", "vol", "centreDist", "violating"], ...
+        OutputFormat="cell");
+    ax(1).YScale = "log";              % set explicitly: plot under hold on keeps the scale
+    ylabel(ax(1), 'Vol(Z_k) / Vol(Z_0)');
+    title(ax(1), 'Zonotope volume, relative to step 0 (steps with zero volume are not drawn)');
+    ylabel(ax(2), '||c_k - \theta^*||_2');
+    title(ax(2), 'Distance between the centre (nominal model) and the true parameters');
+    xlabel(ax(2), 'time [s]');
+    linkaxes(ax, "x");
+end
+end
+
+% One run's traces; returns the handles (rowfun collects them).
+function h = plotTracking(ax, t, y, u, color)
+h = [plot(ax(1), t, y, Color=color, LineWidth=1), ...
+     plot(ax(2), t(2:end), diff(y), Color=color, LineWidth=1), ...   % y_k - y_{k-1}
+     plot(ax(3), t, u, Color=color, LineWidth=1)];
+end
+
+function h = plotZonotopeDiag(ax, t, vol, dist, color)
+h = [plot(ax(1), t, vol, Color=color, LineWidth=1), ...
+     plot(ax(2), t, dist, Color=color, LineWidth=1)];
+end
+
+% Reference and bounds, drawn once per group from its first run, after
+% checking that every run has the same ones.
+function decorateTracking(ax, runsG, stepsG)
+first = stepsG(stepsG.runId == runsG.runId(1), :);
+
+G = findgroups(stepsG.runId);
+yrefs = splitapply(@(y) {y}, stepsG.yref, G);
+if ~all(cellfun(@(y) isequal(y, yrefs{1}), yrefs))
+    warning('plotSim:yref', '%s: the runs have different references; drawing the first run''s.', runsG.label(1));
+end
+B = stepsG{:, ["yMin", "yMax", "uMin", "uMax", "deltaY"]};
+if any(max(B, [], 1) > min(B, [], 1))
+    warning('plotSim:bounds', '%s: the bounds change across runs or steps; drawing the first values.', runsG.label(1));
+end
+
+plot(ax(1), first.t, first.yref, 'k--', LineWidth=1.5);
+yline(ax(1), [first.yMin(1), first.yMax(1)], 'k:', {num2str(first.yMin(1)), num2str(first.yMax(1))}, LineWidth=1.5);
+ylabel(ax(1), 'y_k');
+yline(ax(2), first.deltaY(1) * [-1, 1], 'k:', {num2str(-first.deltaY(1)), num2str(first.deltaY(1))}, LineWidth=1.5);
+ylabel(ax(2), 'y_k - y_{k-1}'); title(ax(2), '\Deltay');
+yline(ax(3), [first.uMin(1), first.uMax(1)], 'k:', {num2str(first.uMin(1)), num2str(first.uMax(1))}, LineWidth=1.5);
+ylabel(ax(3), 'u_k'); title(ax(3), 'Applied input'); xlabel(ax(3), 'time [s]');
+
+if height(runsG) > 1
+    title(ax(1), sprintf(['%s: %d runs, %d leave [y_{min}, y_{max}], %d exceed \\Deltay, ' ...
+        '%d leave [u_{min}, u_{max}] (red: any violation)'], tex(runsG.label(1)), height(runsG), ...
+        nnz(runsG.nViolY), nnz(runsG.nViolDy), nnz(runsG.nViolU)));
+else
+    title(ax(1), sprintf('%s, run %d: RMSE %.4g', tex(runsG.label(1)), runsG.run(1), runsG.rmse(1)));
+end
+end
+
+% Tracking error and converter codes of one run.
+function h = plotDetail(S, file)
+[~, name, ext] = fileparts(file);
+hasDig = ~all(isnan(S.yMeasDigLog));
+ax = newAxes("Detail: " + name + ext, 1 + 2 * hasDig);
+
+e = S.yref - S.yMeasLog;                       % e_k = yref_k - y_k
+eMean = mean(e);
+eRMSE = sqrt(mean(e.^2));
+h = plot(ax(1), S.t, e, LineWidth=1.5);
+yline(ax(1), eMean, 'r--', num2str(eMean), LineWidth=1.5);
+yline(ax(1), eRMSE, 'k:', num2str(eRMSE), LineWidth=1.5);
+legend(ax(1), 'e_k = y^*_k - y_k', 'Mean', 'RMSE');
+title(ax(1), 'Tracking error');
+
+if hasDig
+    stairs(ax(2), S.t, S.yMeasDigLog, LineWidth=1.5);
+    ylabel(ax(2), 'ADC code'); title(ax(2), 'Measured output, digital');
+    stairs(ax(3), S.t, S.uAppliedDigLog, LineWidth=1.5);
+    ylabel(ax(3), 'DAC code'); title(ax(3), 'Applied input, digital');
+end
+xlabel(ax(end), 'time [s]');
+linkaxes(ax, "x");
+end
+
+% Several groups: runs with violations per group, and per-run metrics
+% paired by run index.
+function plotComparison(runs)
+runs.label = string(runs.label);
+paired = checkPairing(runs);
+ax = newAxes("Comparison", 1 + 3 * paired);
+
+runs.isViolY  = double(runs.nViolY  > 0);
+runs.isViolDy = double(runs.nViolDy > 0);
+runs.isViolU  = double(runs.nViolU  > 0);
+cnt = groupsummary(runs, "group", "sum", ["isViolY", "isViolDy", "isViolU"]);
+bar(ax(1), cnt.group, cnt{:, ["sum_isViolY", "sum_isViolDy", "sum_isViolU"]});
+ax(1).TickLabelInterpreter = "none";
+legend(ax(1), 'y outside [y_{min}, y_{max}]', '|\Deltay| > \Deltay_{max}', 'u outside [u_{min}, u_{max}]', Location="best");
+ylabel(ax(1), 'Runs with violations');
+title(ax(1), sprintf('%s runs per experiment', strjoin(string(cnt.GroupCount'), "/")));
+
+if ~paired, return; end
+metricNames = ["maxViolY", "maxViolDy", "rmse"];
+labels = ["Largest excursion outside [y_{min}, y_{max}]", ...
+          "Largest excess of |\Deltay| over \Deltay_{max}", "RMSE"];
+for m = 1:numel(metricNames)
+    a = ax(m + 1);
+    rowfun(@(r, v, lbl) plot(a, r, v, 'o-', LineWidth=1.2, DisplayName=lbl(1)), runs, ...
+        GroupingVariables="group", InputVariables=["run", metricNames(m), "label"], ...
+        OutputFormat="cell");
+    legend(a, Interpreter="none", Location="best");
+    ylabel(a, labels(m));
+end
+xlabel(ax(end), 'Run (same true plant in every experiment)');
+end
+
+% Paired comparison is valid when every group has the same runs and, where
+% summaries exist, the same plant parameters for each run.
+function paired = checkPairing(runs)
+[G, labels] = findgroups(runs.label);
+runSets = splitapply(@(r) {r}, runs.run, G);          % runs is sorted by group, run
+paired = all(cellfun(@(r) isequal(r, runSets{1}), runSets));
+if ~paired
+    warning('plotSim:notPaired', ['The experiments have different runs, so they are not paired; ' ...
+        'only the violation counts are compared. Select common runs with opts.runs.']);
+    return;
+end
+params = splitapply(@(p) {vertcat(p{:})}, runs.plantParams, G);
+if any(cellfun(@(p) size(p, 1), params) ~= numel(runSets{1}))
+    warning('plotSim:pairingUnchecked', ['No summary for some experiments: pairing by run index ' ...
+        'assumed, plant parameters not checked.']);
+elseif ~all(cellfun(@(p) isequal(p, params{1}), params))
+    paired = false;
+    warning('plotSim:notPaired', ['%s: the true plants differ for the same run index ' ...
+        '(different seed, plant model or system), so the runs are not paired.'], strjoin(labels, ", "));
+end
+end
