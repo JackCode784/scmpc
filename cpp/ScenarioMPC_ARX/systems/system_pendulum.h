@@ -18,7 +18,7 @@ constexpr double UMAX = UMAXPHYS;
 constexpr double YMIN = YMINPHYS;
 constexpr double YMAX = YMAXPHYS;
 constexpr double DELTAY = 10e-3;
-constexpr double SIGMA_UNNORM = 0.00;
+constexpr double SIGMA_UNNORM = 2.2e-4;  /* [rad] sensor noise bound: half an ADC LSB (1.8/4095/2), below the quantization error and far below DELTAY */
 constexpr bool   SENSOR_NOISE = true;   // noise adds to the measured angle only (the nonlinear plant): strip half-width sigma*(1+sum|a_i|), setup.h
 
 /* The plant derives l, m from Ts, changing it silently changes
@@ -56,7 +56,7 @@ constexpr double uHistInit[nb+nd-1] = {0, 0};
 typedef ap_fixed<WORD_LENGTH,3,AP_RND_CONV,AP_SAT> output_type;   // [-4, 4) rad
 /* Physical torque: SIGNED (the buck converters' input_type is unsigned). */
 typedef ap_fixed<WORD_LENGTH,3,AP_RND_CONV,AP_SAT> input_type;    // [-4, 4) for [-3, 3]
-typedef ap_fixed<WORD_LENGTH,0> noise_type;                       // SIGMA_UNNORM = 0
+typedef ap_fixed<WORD_LENGTH,0> noise_type;                       // SIGMA_UNNORM = 2.2e-4
 /*
  * Strip/normalization constants (setup.h's computeStripCoeffs), here:
  *   myInvDmDg = [1.0e-6, 3.78e-4, 1.52e-3]    qmyInvDmDg = 0
