@@ -153,6 +153,7 @@ int main(void)
     double volumes[nSim];
     double thetaCenterLog[nUnc][nSim];
     double thetaGensLog[nUnc][nGens][nSim];
+    int stripEmptyLog[nSim];   /* 1: the strip of step k missed the zonotope, update skipped */
     #endif
 
     /* Reference: the same for every run */
@@ -250,6 +251,9 @@ int main(void)
          * duplicate that update here.
          */
         digital_input_type uCtrlDig = controller(yMeasDig, yrefDig);
+        #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
+        stripEmptyLog[k] = plStripEmpty ? 1 : 0;
+        #endif
 
         /* Receding-horizon: only the first input of the solution is applied. */
         #ifdef CONVERSIONS_MODE
@@ -306,7 +310,7 @@ int main(void)
     fprintf(fp, " uAppliedDigLog yMeasDigLog");
     #endif
     #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-    fprintf(fp, " vol thetaCenter thetaGens thetaTrue");
+    fprintf(fp, " vol thetaCenter thetaGens thetaTrue stripEmpty");
     #endif
     fprintf(fp, " Ts\n");
 
@@ -352,6 +356,7 @@ int main(void)
             fprintf(fp, "%.9g", plant.theta[r]); if(i != nUnc-1) fprintf(fp, ";");
         }
         fprintf(fp, "]");
+        fprintf(fp, " %d", stripEmptyLog[k]);
         #endif
 
         fprintf(fp, " %e\n", Ts);
@@ -391,6 +396,14 @@ int main(void)
 
     printf("%s run %3d: y outside [yMin,yMax] %3d samples (max %.4g), |dy| > deltaY %3d samples (max %.4g), RMSE %.4g\n",
            fileName, run, nViolY, maxViolY, nViolDy, maxViolDy, rmse);
+    #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
+    {
+        int nEmpty = 0;
+        for (int k = 0; k < nSim; k++) nEmpty += stripEmptyLog[k];
+        if (nEmpty > 0)
+            printf("    PL: the strip missed the zonotope at %d steps (updates skipped): theta* outside Z0 or eps too small\n", nEmpty);
+    }
+    #endif
     fflush(stdout); /* progress is visible during long (e.g. FIXED) multi-run simulations */
 
     if (summary)

@@ -968,8 +968,11 @@ digital_input_type ctrlU2dig(const norm_input_type uCtrl);
  *   newCenter     - updated zonotope centre  (length nUnc)
  *   newGens       - updated generator matrix (nUnc * nGens);
  *                   exactly nGen columns are written (same as input)
+ *
+ * Returns true when the strip misses the zonotope (empty intersection):
+ * the update is then skipped and newCenter/newGens are the old zonotope.
  */
-void boundStripZonotopeIntersectionNew(const strip_center_type stripCenter, 
+bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter, 
                                     const phi_type phi[nUnc],
                                     const norm_noise_type stripRadius,
                                     const theta_type oldCenter[nUnc],
@@ -977,6 +980,12 @@ void boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                                     theta_type newCenter[nUnc], 
                                     theta_type newGens[nUnc][nGens]);
 
+#ifndef __SYNTHESIS__
+/* Test bench only (__SYNTHESIS__ is defined by Vitis HLS during synthesis,
+ * not in C simulation): true when this call's strip missed the zonotope and
+ * the update was skipped (controller.cpp). */
+extern bool plStripEmpty;
+#endif
 #endif  /* CTRL_MODE == CTRL_MODE_PL */
 // Zonotope volume computation
 vol_type zonotopeVolume(const theta_type G[nUnc][nGens]);

@@ -41,6 +41,7 @@
  *   4. Compute volume of the candidate zonotope.
  * Keep the candidate with the smallest volume.
  * If no candidate improves on the original, return the original unchanged.
+ * If the strip misses the zonotope (tsr < 0), skip the update (see the guard).
  *
  * STRIP HALF-WIDTH: nrmlz::eps, NOT the noise amplitude SIGMA_UNNORM
  * ------------------------------------
@@ -142,7 +143,7 @@
     Check for DIVISIONS, since they are costly on
     resource-constrained hardware like FPGAs/microcontrollers.
 */
-void boundStripZonotopeIntersectionNew(const strip_center_type stripCenter, 
+bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter, 
                                     const phi_type phi[nUnc],
                                     const norm_noise_type stripRadius,
                                     const theta_type oldCenter[nUnc],
@@ -192,6 +193,23 @@ void boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
     tsr /= 2;
     #endif
 
+    /*
+     * Empty-intersection guard. tsr < 0 means the strip and the zonotope's
+     * support strip do not overlap: no theta in Z_k satisfies the
+     * measurement. That cannot happen if theta* is in Z_0 and
+     * |y - phi'theta*| <= eps at every step (Z_k is an outer bound of the
+     * feasible set, so theta* is in S_k and Z_k): an empty intersection
+     * proves that one of these assumptions failed at some step (theta*
+     * outside Z_0, eps too small, ADC clipping, fixed-point rounding). The
+     * update would then place the new zonotope in the gap between the two,
+     * outside both, and theta* would be lost for the rest of the run (Z_k
+     * only shrinks). Skipping it discards this one measurement: Z_k stays
+     * an outer bound of the feasible set of every other measurement.
+     * The test is on the exact sum of the tight offsets (2*tsr before
+     * rounding). tsr = 0 (a strip that touches Z, or eps = 0) is not empty.
+     */
+    const bool stripEmpty = (tightStripOffset[0] + tightStripOffset[1]) < 0;
+
     /* Search over generator candidates */
     vol_type bestVol = zonotopeVolume(oldGens);
     int changed = 0;
@@ -217,7 +235,7 @@ void boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
          */
         #endif
 
-        if(gproj[genId] != 0)
+        if(gproj[genId] != 0 && !stripEmpty)
         {
             proj_inv_type gprojinv = 1 / gproj[genId];
             for(int i = 0; i < nUnc; i++)
@@ -278,6 +296,7 @@ void boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
             }
         }
     }
+    return stripEmpty;
 }
 
 #endif

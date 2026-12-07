@@ -90,6 +90,11 @@ norm_input_type  uOptPrev[mpc::ctrlHrzn];
 norm_input_type  uAppliedCtrl;
 #endif
 
+#if (CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL) && !defined(__SYNTHESIS__)
+/* Test bench only: the last call's strip missed the zonotope (setup.h). */
+bool plStripEmpty = false;
+#endif
+
 /*
  * Initial values of the five arrays above, derived from the PHYSICAL
  * values in system_configs.h (thetaNominalInit, generatorsInit,
@@ -410,9 +415,14 @@ digital_input_type controller(const digital_output_type yCurrDig,
         phiUnc[k] = phi[UNC_MAP.full[k]];
     }
 
-    boundStripZonotopeIntersectionNew(stripCenter, phiUnc, nrmlz::eps,
+    const bool stripEmpty = boundStripZonotopeIntersectionNew(stripCenter, phiUnc, nrmlz::eps,
                                     thetaCenter, thetaGens,
                                     newCenter, newGens);
+    #ifndef __SYNTHESIS__
+    plStripEmpty = stripEmpty;   /* test bench only: logged per step */
+    #else
+    (void)stripEmpty;            /* no port: the hardware only skips the update */
+    #endif
 
     /* Copy result back into the shared global zonotope state. */
     for (int i = 0; i < nUnc; i++) {
