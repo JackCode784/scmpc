@@ -16,6 +16,7 @@ constexpr double UMAX = UMAXPHYS;
 constexpr double YMIN = YMINPHYS;
 constexpr double YMAX = YMAXPHYS;
 constexpr double SIGMA_UNNORM = 0.0;
+constexpr bool   SENSOR_NOISE = false;  // noise enters the ARX equation (equation error, as the ARX test-bench plant)
 /* No rate limit (this system predates the rate constraint): the whole
  * output range, which no step inside [YMINPHYS, YMAXPHYS] can exceed. */
 constexpr double DELTAY = YMAXPHYS - YMINPHYS;

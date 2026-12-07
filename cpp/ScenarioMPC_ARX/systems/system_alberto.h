@@ -18,6 +18,7 @@ constexpr double YMIN = YMINPHYS;
 constexpr double YMAX = 85;
 constexpr double DELTAY = 5;
 constexpr double SIGMA_UNNORM = 0.2;
+constexpr bool   SENSOR_NOISE = false;  // noise enters the ARX equation (equation error, as the ARX test-bench plant)
 constexpr double Ts = 10e-3;    // Sampling time, logged in output files for printing time in seconds. Conventional value
 
 

@@ -22,6 +22,7 @@ constexpr double Ts = 1e-5;    // Sampling time, logged in output files for prin
  * output range, which no step inside [YMINPHYS, YMAXPHYS] can exceed. */
 constexpr double DELTAY = YMAXPHYS - YMINPHYS;
 constexpr double SIGMA_UNNORM = 0.2;
+constexpr bool   SENSOR_NOISE = false;  // noise enters the ARX equation (equation error, as the ARX test-bench plant)
 
 constexpr double thetaNominalInit[nTheta] = { 1.8889, -0.9333, 0.4444};
 constexpr double generatorsInit[nTheta][nGens] = {
@@ -36,6 +37,7 @@ constexpr double uHistInit[nb+nd-1] = {0, 0};
 #if ACTIVE_SYSTEM == SYSTEM_BUCK_LOSS
 constexpr double DELTAY = 0.1;
 constexpr double SIGMA_UNNORM = 0.02;
+constexpr bool   SENSOR_NOISE = false;  // noise enters the ARX equation (equation error, as the ARX test-bench plant)
 
 constexpr double thetaNominalInit[nTheta] = {1.817972144631566,  -0.871463786797535,   0.457543557236585};
 constexpr double generatorsInit[nTheta][nGens] = {

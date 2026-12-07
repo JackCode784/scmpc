@@ -19,6 +19,7 @@ constexpr double YMIN = YMINPHYS;
 constexpr double YMAX = YMAXPHYS;
 constexpr double DELTAY = 10e-3;
 constexpr double SIGMA_UNNORM = 0.00;
+constexpr bool   SENSOR_NOISE = true;   // noise adds to the measured angle only (the nonlinear plant): strip half-width sigma*(1+sum|a_i|), setup.h
 
 /* The plant derives l, m from Ts, changing it silently changes
     since they are derived from theta params and Ts (l = Ts^2 * g / (theta[1] + 1)) */

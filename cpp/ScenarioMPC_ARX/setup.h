@@ -369,6 +369,37 @@ static_assert(nGens >= nUnc,
     "volume) in the uncertain space, which disables PL/AL's volume-based update.");
 
 /* ======================================================================
+   PL STRIP HALF-WIDTH  EPS_UNNORM  (physical output units)
+   ======================================================================
+   The PL strip |y(k) - phi(k)^T theta| <= eps must hold for the TRUE theta
+   at every step (Bravo, Alamo, Camacho, Assumption 1: eps bounds every
+   error in the regression equation, not only the noise). What eps must be
+   depends on where the noise n(k), |n(k)| <= SIGMA_UNNORM, enters:
+
+   - equation error (SENSOR_NOISE false): y(k) = phi(k)^T theta + n(k),
+     with phi(k) built from the MEASURED outputs. The residual is n(k):
+       eps = SIGMA_UNNORM.
+   - sensor noise (SENSOR_NOISE true): the plant evolves on the true output
+     ytrue, and the controller measures y(k) = ytrue(k) + n(k). With
+     ytrue(k) = sum_i a_i ytrue(k-i) + sum_j b_j u(k-nd-j+1) (exact ARX),
+     the residual on the measured data is
+       y(k) - phi(k)^T theta = n(k) - sum_{i=1..na} a_i n(k-i),
+     so |residual| <= SIGMA_UNNORM * (1 + sum_i |a_i|)   (triangle inequality;
+     attained when every n(k-i) = -sign(a_i) n(k) = +-SIGMA_UNNORM).
+     theta is unknown: |a_i| <= |c0_i| + Dg_i over the initial zonotope
+     (c0 = thetaNominalInit, Dg = DgInit.Dg), which contains it by assumption.
+   Not included (yet): ADC quantization, ADC clipping, model mismatch.
+   ====================================================================== */
+constexpr double sensorNoiseGain()
+{
+    double g = 1.0;   /* 1 + sum_{i<na} max_{theta in Z0} |a_i| */
+    for (int i = 0; i < na; i++)
+        g += ((thetaNominalInit[i] < 0.0) ? -thetaNominalInit[i] : thetaNominalInit[i]) + DgInit.Dg[i];
+    return g;
+}
+constexpr double EPS_UNNORM = SENSOR_NOISE ? SIGMA_UNNORM * sensorNoiseGain() : SIGMA_UNNORM;
+
+/* ======================================================================
    CONTROLLER STATE
    ======================================================================
    These variables are DEFINED (storage allocated) in controller.cpp and
@@ -633,10 +664,17 @@ namespace nrmlz
     static const norm_input_type uNormMax = uNormGain*UMAX + double(uNormOffset);
     static const norm_input_type uNormMin = uNormGain*UMIN + double(uNormOffset);
     
-    /* Normalization, use "normalized" noise in output strip */
-    const norm_noise_type sigma = yNormGain*SIGMA_UNNORM;
+    /* PL strip half-width (EPS_UNNORM above) in normalized output units:
+     * every output, and so every residual, is scaled by yNormGain */
+    static const norm_noise_type eps = yNormGain*EPS_UNNORM;
     static const norm_output_type deltaYNorm = yNormGain * DELTAY;
 }
+
+#ifdef FIXED
+/* With SENSOR_NOISE the strip is ~4x SIGMA_UNNORM: check it still fits */
+static_assert(nrmlz::yNormGain * EPS_UNNORM < pow2(norm_noise_type::iwidth - 1),
+    "The PL strip half-width yNormGain*EPS_UNNORM does not fit norm_noise_type.");
+#endif
 
 /*
  * Strip-intersection normalization constants (Bravo et al. zonotope

@@ -28,7 +28,11 @@
  *                    without a rate limit sets the whole output range
  *                    YMAXPHYS - YMINPHYS: a larger step would leave
  *                    [YMINPHYS, YMAXPHYS] anyway.
- *     SIGMA_UNNORM   bound of the output noise (strip half-width in PL)
+ *     SIGMA_UNNORM   bound of the output noise |n(k)| (the test bench's noise amplitude)
+ *     SENSOR_NOISE   (constexpr bool) where the noise enters, which sets the PL
+ *                    strip half-width EPS_UNNORM (setup.h): false = equation
+ *                    error (eps = SIGMA_UNNORM), true = on the measured output
+ *                    only (eps = SIGMA_UNNORM*(1 + sum|a_i|))
  *     Ts             sampling time [s]: the one the ARX model was
  *                    discretized at; logged in the output files
  *

@@ -381,7 +381,7 @@ digital_input_type controller(const digital_output_type yCurrDig,
     /*
      * Certain parameters (setup.h's UNC_MAP) are not in the zonotope, so
      * their contribution phi[i]*theta_i is known and moves into the strip
-     * centre:  |y - sum_certain phi_i*c0_i - phiUnc^T thetaUnc| <= nrmlz::sigma.
+     * centre:  |y - sum_certain phi_i*c0_i - phiUnc^T thetaUnc| <= nrmlz::eps.
      * With NRMLZ this already happened above: the myInvDmc0 loop subtracts
      * every parameter's c0 part, certain ones included, and their
      * myInvDmDg[i] = 0 zeroes their phi entry.
@@ -410,7 +410,7 @@ digital_input_type controller(const digital_output_type yCurrDig,
         phiUnc[k] = phi[UNC_MAP.full[k]];
     }
 
-    boundStripZonotopeIntersectionNew(stripCenter, phiUnc, nrmlz::sigma,
+    boundStripZonotopeIntersectionNew(stripCenter, phiUnc, nrmlz::eps,
                                     thetaCenter, thetaGens,
                                     newCenter, newGens);
 

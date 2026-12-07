@@ -16,6 +16,7 @@ constexpr double YMIN = YMINPHYS;
 constexpr double YMAX = 5;
 constexpr double DELTAY = 100; /* effectively unconstrained: this demo is about the static YMAX bound, not the rate limit */
 constexpr double SIGMA_UNNORM = 0.02;
+constexpr bool   SENSOR_NOISE = false;  // noise enters the ARX equation (equation error, as the ARX test-bench plant)
 
 /* Sampling time, logged in output files for printing time in seconds.
     This is just a conventional value, no sampling time was specified. */

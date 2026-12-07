@@ -17,9 +17,9 @@
  *
  * STRIP REPRESENTATION
  * ---------------------
- * The strip  S = { theta : |h'theta - y| <= nrmlz::sigma }  is represented by two offsets:
- *   offset[0] = y + nrmlz::sigma   (upper bound of  h'theta)
- *   offset[1] = nrmlz::sigma - y   (upper bound of -h'theta, i.e. negative of lower bound)
+ * The strip  S = { theta : |h'theta - y| <= nrmlz::eps }  is represented by two offsets:
+ *   offset[0] = y + nrmlz::eps   (upper bound of  h'theta)
+ *   offset[1] = nrmlz::eps - y   (upper bound of -h'theta, i.e. negative of lower bound)
  *
  * Given a zonotope Z = { c + Gξ : ‖ξ‖∞ ≤ 1 }, the support of Z along ±h is:
  *   supOffset[0] =  h'c + sum_j |h'g_j|   (max of  h'theta over Z)
@@ -42,13 +42,13 @@
  * Keep the candidate with the smallest volume.
  * If no candidate improves on the original, return the original unchanged.
  *
- * STRIP HALF-WIDTH: EPSILON vs nrmlz::sigma
+ * STRIP HALF-WIDTH: nrmlz::eps, NOT the noise amplitude SIGMA_UNNORM
  * ------------------------------------
- * EPSILON is the worst-case noise bound (deterministic upper bound on |e(k)|).
- * nrmlz::sigma is the noise standard deviation (a statistical parameter).
- * The strip MUST use EPSILON — using nrmlz::sigma would make the strip too narrow,
- * potentially excluding the true parameter theta* on noise realisations above nrmlz::sigma,
- * which defeats the bounded-error guarantee.
+ * The bounded-error guarantee (theta* stays in the zonotope) needs
+ * |y(k) - phi(k)'theta*| <= eps at every step: eps bounds the whole
+ * equation error, which is larger than the noise amplitude SIGMA_UNNORM
+ * when the noise is on the sensor (setup.h, EPS_UNNORM). Too small an eps
+ * can exclude theta*.
  */
 
 #include "setup.h"
