@@ -3,7 +3,7 @@
 constexpr int   na    = 2;
 constexpr int   nb    = 1;
 constexpr int   nd    = 2;
-constexpr int   nGens = 3;
+constexpr int   nGens = 2;   /* the zonotope is a parallelogram in (theta2, theta3): theta1 = 2 is certain */
 constexpr int   nTheta = na + nb;
 
 /** None of these quantities are in the controller's 
@@ -21,19 +21,75 @@ constexpr double DELTAY = 10e-3;
 constexpr double SIGMA_UNNORM = 2.2e-4;  /* [rad] sensor noise bound: half an ADC LSB (1.8/4095/2), below the quantization error and far below DELTAY */
 constexpr bool   SENSOR_NOISE = true;   // noise adds to the measured angle only (the nonlinear plant): strip half-width sigma*(1+sum|a_i|), setup.h
 
-/* The plant derives l, m from Ts, changing it silently changes
-    since they are derived from theta params and Ts (l = Ts^2 * g / (theta[1] + 1)) */
-constexpr double Ts = 10e-3;    // Sampling time, logged in output files for printing time in seconds
+constexpr double Ts = 10e-3;    // Sampling time [s]; the ARX coefficients below depend on it
 
-constexpr double thetaNominalInit[nTheta] = {2.000000000000000, -0.998821001683502, 0.000751434382693};
+/* ----------------------------------------------------------------------
+   Physical parameters: the single source of the model and of the plants
+   ----------------------------------------------------------------------
+   The ARX model is the forward-Euler discretization (step Ts) of the
+   linearized pendulum thetaddot = g/l*theta + u/(m*l^2):
+     y(k) = 2*y(k-1) + (-1 + Ts^2*g/l)*y(k-2) + Ts^2/(m*l^2)*u(k-2),
+   so theta(l, m) = [2, -1 + Ts^2*g/l, Ts^2/(m*l^2)]. The true l, m are
+   PEND_L0*(1 +- PEND_REL_UNC) and PEND_M0*(1 +- PEND_REL_UNC); the test
+   bench draws its plants in the same box (testbench section below).
+   PEND_L0, PEND_M0 are the values the former hand-written thetaNominalInit
+   {2, -0.998821001683502, 0.000751434382693} mapped to, so the plant
+   population is unchanged.
+   ---------------------------------------------------------------------- */
+constexpr double PEND_G       = 9.81;                  /* [m/s^2] */
+constexpr double PEND_L0      = 0.832062256809536;     /* [m]  nominal length */
+constexpr double PEND_M0      = 0.19221943322773408;   /* [kg] nominal mass   */
+constexpr double PEND_REL_UNC = 0.2;                   /* l, m in nominal*(1 +- 0.2) */
+
+/*
+ * Initial zonotope Z0: the minimum-area parallelogram that contains the
+ * image of the box above. With p = 1/l in [p1, p2] = [1/(1.2 l0), 1/(0.8 l0)]:
+ *   theta2 = -1 + Ts^2*g*p             (linear in p, depends on l only)
+ *   theta3 = Ts^2*p^2/m in [alpha*p^2, beta*p^2],
+ *            alpha = Ts^2/(1.2 m0), beta = Ts^2/(0.8 m0)
+ * The image lies between the vertical lines p = p1, p = p2 and the convex
+ * parabolas alpha*p^2 (below) and beta*p^2 (above). The parallelogram has:
+ *   - vertical sides at p1, p2;
+ *   - top side: the chord of beta*p^2, above it by convexity;
+ *   - bottom side: parallel to it through (p2, alpha*p2^2), below alpha*p^2
+ *     because its slope beta*(p1+p2) exceeds the parabola's largest slope
+ *     2*alpha*p2 (with the +-20% box: 2.5*beta*p1 > 2*beta*p1).
+ *   ga = 1/2 [Ts^2*g*(p2-p1), beta*(p2^2-p1^2)]   (along the sides)
+ *   gb = 1/2 [0, (beta-alpha)*p2^2]                (vertical)
+ *   c  = [-1 + Ts^2*g*(p1+p2)/2, beta*(p1^2+p2^2)/2 - (beta-alpha)*p2^2/2]
+ * Its area is 1.32 times the image's convex hull; a numerical search over
+ * parallelograms found none smaller. theta1 = 2 for every l, m: its row of
+ * G is zero, so it is a certain parameter (setup.h, UNC_MAP).
+ */
+struct PendulumZ0 { double c[nTheta]; double G[nTheta][nGens]; };
+constexpr PendulumZ0 pendulumZ0()
+{
+    const double p1 = 1.0 / ((1.0 + PEND_REL_UNC) * PEND_L0);
+    const double p2 = 1.0 / ((1.0 - PEND_REL_UNC) * PEND_L0);
+    const double alpha = Ts * Ts / ((1.0 + PEND_REL_UNC) * PEND_M0);
+    const double beta  = Ts * Ts / ((1.0 - PEND_REL_UNC) * PEND_M0);
+    const double gb = 0.5 * (beta - alpha) * p2 * p2;
+    PendulumZ0 z{};
+    z.c[0] = 2.0;
+    z.c[1] = -1.0 + Ts * Ts * PEND_G * (p1 + p2) / 2.0;
+    z.c[2] = beta * (p1 * p1 + p2 * p2) / 2.0 - gb;
+    z.G[1][0] = 0.5 * Ts * Ts * PEND_G * (p2 - p1);
+    z.G[2][0] = 0.5 * beta * (p2 * p2 - p1 * p1);
+    z.G[2][1] = gb;
+    return z;
+}
+constexpr PendulumZ0 PEND_Z0 = pendulumZ0();
+static_assert(nGens == 2, "generatorsInit below lists two columns.");
+
+constexpr double thetaNominalInit[nTheta] = {PEND_Z0.c[0], PEND_Z0.c[1], PEND_Z0.c[2]};
 constexpr double generatorsInit[nTheta][nGens] = {
-    {-0.000001, 0, 0},
-    {0, 1e-3 * -0.281338543972914, 1e-4 * -0.961862828825779},
-    {0, 1e-3 * -0.386439223972734, 1e-4 * 0.700262993444492}};
-static constexpr const double (&thetaTrueInit)[nTheta] = thetaNominalInit;
-//2.0000000000,   -0.998637500000000,   0.001205632716049
-//2.0, -0.999091666666667, 0.0003572245084590763
-//2.000000000000000,   -0.998637500000000,   0.001205632716049
+    {PEND_Z0.G[0][0], PEND_Z0.G[0][1]},
+    {PEND_Z0.G[1][0], PEND_Z0.G[1][1]},
+    {PEND_Z0.G[2][0], PEND_Z0.G[2][1]}};
+/* Fixed true plant (testbench_settings::randomTruePlant false): the nominal
+ * pendulum, theta(PEND_L0, PEND_M0). Not the zonotope centre: the map is
+ * nonlinear, so the centre is not the image of the nominal l, m. */
+constexpr double thetaTrueInit[nTheta] = {2.0, -1.0 + Ts * Ts * PEND_G / PEND_L0, Ts * Ts / (PEND_M0 * PEND_L0 * PEND_L0)};
 constexpr double yHistInit[na] = {-0.78, -0.78};
 constexpr double uHistInit[nb+nd-1] = {0, 0};
 
@@ -59,8 +115,8 @@ typedef ap_fixed<WORD_LENGTH,3,AP_RND_CONV,AP_SAT> input_type;    // [-4, 4) for
 typedef ap_fixed<WORD_LENGTH,0> noise_type;                       // SIGMA_UNNORM = 2.2e-4
 /*
  * Strip/normalization constants (setup.h's computeStripCoeffs), here:
- *   myInvDmDg = [1.0e-6, 3.78e-4, 1.52e-3]    qmyInvDmDg = 0
- *   myInvDmc0 = [2, -0.998821, 2.51e-3]       qmyInvDmc0 = 0
+ *   myInvDmDg = [0, 2.46e-4, 2.17e-3]          qmyInvDmDg = 0
+ *   myInvDmc0 = [2, -0.998772, 2.72e-3]       qmyInvDmc0 = 0
  * (offsets are 0: the ranges are symmetric). The pendulum's uncertainty is
  * tiny next to its coefficients - a2 = -0.998821 sits only 1.2e-3 from the
  * marginally stable -1 - so these need far more fractional bits than the
@@ -69,8 +125,8 @@ typedef ap_fixed<WORD_LENGTH,0> noise_type;                       // SIGMA_UNNOR
  * Constants only, rounded once at initialization: AP_RND_CONV/AP_SAT cost no
  * hardware and keep the error within 1/2 LSB (AP_TRN: 1 LSB, biased).
  */
-typedef ap_ufixed<24,-9,AP_RND_CONV,AP_SAT> strip_coeff_type;      // myInvDmDg  < 2^-9 = 1.95e-3, 33 fractional bits
-typedef ap_ufixed<24,-9,AP_RND_CONV,AP_SAT> strip_q_coeff_type;    // qmyInvDmDg (0 here)
+typedef ap_ufixed<25,-8,AP_RND_CONV,AP_SAT> strip_coeff_type;      // myInvDmDg  < 2^-8 = 3.9e-3, 33 fractional bits
+typedef ap_ufixed<25,-8,AP_RND_CONV,AP_SAT> strip_q_coeff_type;    // qmyInvDmDg (0 here)
 typedef ap_fixed<25,3,AP_RND_CONV,AP_SAT> strip_coeff_c0_type;     // myInvDmc0: 2.0 needs 3 integer bits; 22 fractional bits (2.4e-7)
 typedef ap_ufixed<21,0,AP_RND_CONV,AP_SAT> strip_q_coeff_c0_type;  // qmyInvDmc0 (0 here)
 /*
@@ -103,11 +159,10 @@ typedef ap_ufixed<32, 12, AP_RND_CONV, AP_SAT>  cost_type;
    step Ts, of the LINEARIZED equation (sin(theta) ~ theta):
      y(k) = 2*y(k-1) + (-1 + Ts^2*g/l)*y(k-2) + Ts^2/(m*l^2)*u(k-2)
    i.e. theta = [2, -1 + Ts^2*g/l, Ts^2/(m*l^2)] (na=2, nb=1, nd=2). The
-   nominal l, m are recovered from thetaNominalInit through this map
-   (l ~ 0.83, m ~ 0.19 for the current values in system_configs.h), so there is a
-   single source of truth.
+   model section above derives the controller's Z0 from PEND_L0, PEND_M0,
+   PEND_REL_UNC; the plants below use the same constants (single source).
 
-   A random true plant draws l and m uniformly in nominal*(1 +- REL_UNC);
+   A random true plant draws l and m uniformly in nominal*(1 +- PEND_REL_UNC);
    with PLANT_MODEL == PLANT_MODEL_PHYSICS its output comes from the non linear model
    with those l, m.
 
@@ -118,8 +173,6 @@ typedef ap_ufixed<32, 12, AP_RND_CONV, AP_SAT>  cost_type;
    affect y(k), which the one-step Euler model (nd = 2) cannot represent -
    a genuine model mismatch the robust controller has to absorb.
    ---------------------------------------------------------------------- */
-constexpr double PEND_G     = 9.81;   /* [m/s^2]                               */
-constexpr double PEND_REL_UNC = 0.2;  /* l, m drawn in nominal*(1 +- 0.2)      */
 constexpr int    PENDULUM_EULER_SUBSTEPS = 100;
 
 static_assert(na == 2 && nb == 1 && nd == 2,
@@ -134,28 +187,20 @@ inline void pendulumThetaFromPhys(double l, double m, double theta[nTheta])
     theta[2] = Ts * Ts / (m * l * l);
 }
 
-inline void pendulumPhysFromTheta(const double theta[nTheta], double &l, double &m)
-{
-    l = Ts * Ts * PEND_G / (theta[1] + 1.0);
-    m = Ts * Ts / (theta[2] * l * l);
-}
-
 inline void plantSampleTrue(PendulumPlant &p, TbRng &rng, bool random)
 {
     if (random)
     {
-        double lNom, mNom;
-        pendulumPhysFromTheta(thetaNominalInit, lNom, mNom);
-        p.l = lNom * (1.0 + PEND_REL_UNC * rng.uniform());
-        p.m = mNom * (1.0 + PEND_REL_UNC * rng.uniform());
+        p.l = PEND_L0 * (1.0 + PEND_REL_UNC * rng.uniform());
+        p.m = PEND_M0 * (1.0 + PEND_REL_UNC * rng.uniform());
         pendulumThetaFromPhys(p.l, p.m, p.theta);
     }
     else
     {
-        /* thetaTrueInit exactly for the ARX model; l, m derived from it
-         * for the nonlinear one */
-        for (int i = 0; i < nTheta; i++) p.theta[i] = thetaTrueInit[i];
-        pendulumPhysFromTheta(thetaTrueInit, p.l, p.m);
+        /* the nominal pendulum; p.theta = thetaTrueInit */
+        p.l = PEND_L0;
+        p.m = PEND_M0;
+        pendulumThetaFromPhys(p.l, p.m, p.theta);
     }
 }
 
