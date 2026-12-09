@@ -32,13 +32,15 @@ constexpr double Ts = 10e-3;    // Sampling time [s]; the ARX coefficients below
    so theta(l, m) = [2, -1 + Ts^2*g/l, Ts^2/(m*l^2)]. The true l, m are
    PEND_L0*(1 +- PEND_REL_UNC) and PEND_M0*(1 +- PEND_REL_UNC); the test
    bench draws its plants in the same box (testbench section below).
-   PEND_L0, PEND_M0 are the values the former hand-written thetaNominalInit
-   {2, -0.998821001683502, 0.000751434382693} mapped to, so the plant
-   population is unchanged.
+   PEND_L0 = 0.9 m, PEND_M0 = 0.2 kg are the pendulum's nominal values (the
+   corners theta(0.72, 0.16), theta(1.08, 0.24) were in the old commented
+   thetas). The former hand-written thetaNominalInit
+   {2, -0.998821001683502, 0.000751434382693} mapped to l = 0.832, m = 0.192:
+   it was not theta(l0, m0), so plants drawn around it were off-centre.
    ---------------------------------------------------------------------- */
 constexpr double PEND_G       = 9.81;                  /* [m/s^2] */
-constexpr double PEND_L0      = 0.832062256809536;     /* [m]  nominal length */
-constexpr double PEND_M0      = 0.19221943322773408;   /* [kg] nominal mass   */
+constexpr double PEND_L0      = 0.9;                   /* [m]  nominal length */
+constexpr double PEND_M0      = 0.2;                   /* [kg] nominal mass   */
 constexpr double PEND_REL_UNC = 0.2;                   /* l, m in nominal*(1 +- 0.2) */
 
 /*
@@ -53,12 +55,14 @@ constexpr double PEND_REL_UNC = 0.2;                   /* l, m in nominal*(1 +- 
  *   - top side: the chord of beta*p^2, above it by convexity;
  *   - bottom side: parallel to it through (p2, alpha*p2^2), below alpha*p^2
  *     because its slope beta*(p1+p2) exceeds the parabola's largest slope
- *     2*alpha*p2 (with the +-20% box: 2.5*beta*p1 > 2*beta*p1).
+ *     2*alpha*p2: with r = PEND_REL_UNC, alpha/beta = p1/p2 = (1-r)/(1+r),
+ *     so 2*alpha*p2 / (beta*(p1+p2)) = 1 - r < 1 for every r in (0, 1).
  *   ga = 1/2 [Ts^2*g*(p2-p1), beta*(p2^2-p1^2)]   (along the sides)
  *   gb = 1/2 [0, (beta-alpha)*p2^2]                (vertical)
  *   c  = [-1 + Ts^2*g*(p1+p2)/2, beta*(p1^2+p2^2)/2 - (beta-alpha)*p2^2/2]
- * Its area is 1.32 times the image's convex hull; a numerical search over
- * parallelograms found none smaller. theta1 = 2 for every l, m: its row of
+ * Its area is 1.32 times the image's convex hull (r = 0.2; the ratio
+ * depends on r only); a numerical search over parallelograms found none
+ * smaller (r = 0.2 and 0.5). theta1 = 2 for every l, m: its row of
  * G is zero, so it is a certain parameter (setup.h, UNC_MAP).
  */
 struct PendulumZ0 { double c[nTheta]; double G[nTheta][nGens]; };
