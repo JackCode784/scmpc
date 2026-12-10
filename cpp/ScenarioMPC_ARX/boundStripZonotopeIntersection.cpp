@@ -210,73 +210,77 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
      */
     const bool stripEmpty = (tightStripOffset[0] + tightStripOffset[1]) < 0;
 
-    /* Search over generator candidates */
-    vol_type bestVol = zonotopeVolume(oldGens);
+    /* Search over generator candidates, only if the strip meets Z_k: an
+     * empty strip leaves changed = 0, so Z_k is kept (below). */
     int changed = 0;
-    theta_type tmpGens[nUnc][nGens];
-    
-    for(int genId = 0; genId < nGens; genId++)
+    if(!stripEmpty)
     {
-        #ifdef PRAGMAS
-        /*
-         * Deliberately not pipelined - this is the third link in the same
-         * chain that produced the II Violation reported from CTRL_MODE_PL
-         * synthesis (see matDet's and zonotopeVolume's comments in
-         * volumeZonotope.cpp). This loop body computes a division
-         * (gprojinv below) and, when gproj[genId] != 0, calls
-         * zonotopeVolume() - itself now honestly multi-cycle - up to
-         * nGens times. A bare PIPELINE here (target II=1) cannot be met
-         * by a body containing a division and a many-cycle function
-         * call; the achieved II would be bounded below by
-         * zonotopeVolume's own latency regardless of what was requested,
-         * exactly the mismatch HLS was warning about. This function runs
-         * once per controller() call in PL/AL mode, not in a hot loop, so
-         * there is nothing to gain from insisting on it.
-         */
-        #endif
+        vol_type bestVol = zonotopeVolume(oldGens);
+        theta_type tmpGens[nUnc][nGens];
 
-        if(gproj[genId] != 0 && !stripEmpty)
+        for(int genId = 0; genId < nGens; genId++)
         {
-            proj_inv_type gprojinv = 1 / gproj[genId];
-            for(int i = 0; i < nUnc; i++)
-            {
-                #ifdef PRAGMAS
-                #pragma HLS UNROLL
-                #endif
-                for(int j = 0; j < nGens; j++) 
-                {                    
-                    #ifdef PRAGMAS
-                    #pragma HLS UNROLL
-                    #endif
-                    tmpGens[i][j] = (j == genId) ? 
-                                    theta_type((tsr * gprojinv) * oldGens[i][j]) :
-                                    theta_type(oldGens[i][j] - ((gproj[j] * gprojinv) * oldGens[i][genId]));
-                }
-            }
-            vol_type tmpVol = zonotopeVolume(tmpGens);
+            #ifdef PRAGMAS
+            /*
+             * Deliberately not pipelined - this is the third link in the same
+             * chain that produced the II Violation reported from CTRL_MODE_PL
+             * synthesis (see matDet's and zonotopeVolume's comments in
+             * volumeZonotope.cpp). This loop body computes a division
+             * (gprojinv below) and, when gproj[genId] != 0, calls
+             * zonotopeVolume() - itself now honestly multi-cycle - up to
+             * nGens times. A bare PIPELINE here (target II=1) cannot be met
+             * by a body containing a division and a many-cycle function
+             * call; the achieved II would be bounded below by
+             * zonotopeVolume's own latency regardless of what was requested,
+             * exactly the mismatch HLS was warning about. This function runs
+             * once per controller() call in PL/AL mode, not in a hot loop, so
+             * there is nothing to gain from insisting on it.
+             */
+            #endif
 
-            // Change best zonotope if volume is smaller
-            if(tmpVol < bestVol)
+            if(gproj[genId] != 0)
             {
-                changed = 1;
-                bestVol = tmpVol;
+                proj_inv_type gprojinv = 1 / gproj[genId];
                 for(int i = 0; i < nUnc; i++)
                 {
                     #ifdef PRAGMAS
                     #pragma HLS UNROLL
                     #endif
-                    newCenter[i] = oldCenter[i] + (tsc - cproj) * gprojinv * oldGens[i][genId];
-
                     for(int j = 0; j < nGens; j++) 
+                    {                    
+                        #ifdef PRAGMAS
+                        #pragma HLS UNROLL
+                        #endif
+                        tmpGens[i][j] = (j == genId) ? 
+                                        theta_type((tsr * gprojinv) * oldGens[i][j]) :
+                                        theta_type(oldGens[i][j] - ((gproj[j] * gprojinv) * oldGens[i][genId]));
+                    }
+                }
+                vol_type tmpVol = zonotopeVolume(tmpGens);
+
+                // Change best zonotope if volume is smaller
+                if(tmpVol < bestVol)
+                {
+                    changed = 1;
+                    bestVol = tmpVol;
+                    for(int i = 0; i < nUnc; i++)
                     {
                         #ifdef PRAGMAS
                         #pragma HLS UNROLL
                         #endif
-                        newGens[i][j] = tmpGens[i][j];
+                        newCenter[i] = oldCenter[i] + (tsc - cproj) * gprojinv * oldGens[i][genId];
+
+                        for(int j = 0; j < nGens; j++) 
+                        {
+                            #ifdef PRAGMAS
+                            #pragma HLS UNROLL
+                            #endif
+                            newGens[i][j] = tmpGens[i][j];
+                        }
                     }
                 }
-            }
-        }        
+            }        
+        }
     }
     
     if(!changed)
