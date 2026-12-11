@@ -44,52 +44,50 @@ constexpr double PEND_M0      = 0.2;                   /* [kg] nominal mass   */
 constexpr double PEND_REL_UNC = 0.2;                   /* l, m in nominal*(1 +- 0.2) */
 
 /*
- * Initial zonotope Z0: the minimum-area parallelogram that contains the
- * image of the box above. With p = 1/l in [p1, p2] = [1/(1.2 l0), 1/(0.8 l0)]:
- *   theta2 = -1 + Ts^2*g*p             (linear in p, depends on l only)
- *   theta3 = Ts^2*p^2/m in [alpha*p^2, beta*p^2],
- *            alpha = Ts^2/(1.2 m0), beta = Ts^2/(0.8 m0)
- * The image lies between the vertical lines p = p1, p = p2 and the convex
- * parabolas alpha*p^2 (below) and beta*p^2 (above). The parallelogram has:
- *   - vertical sides at p1, p2;
- *   - top side: the chord of beta*p^2, above it by convexity;
- *   - bottom side: parallel to it through (p2, alpha*p2^2), below alpha*p^2
- *     because its slope beta*(p1+p2) exceeds the parabola's largest slope
- *     2*alpha*p2: with r = PEND_REL_UNC, alpha/beta = p1/p2 = (1-r)/(1+r),
- *     so 2*alpha*p2 / (beta*(p1+p2)) = 1 - r < 1 for every r in (0, 1).
- *   ga = 1/2 [Ts^2*g*(p2-p1), beta*(p2^2-p1^2)]   (along the sides)
- *   gb = 1/2 [0, (beta-alpha)*p2^2]                (vertical)
- *   c  = [-1 + Ts^2*g*(p1+p2)/2, beta*(p1^2+p2^2)/2 - (beta-alpha)*p2^2/2]
- * Its area is 1.32 times the image's convex hull (r = 0.2; the ratio
- * depends on r only); a numerical search over parallelograms found none
- * smaller (r = 0.2 and 0.5). theta1 = 2 for every l, m: its row of
- * G is zero, so it is a certain parameter (setup.h, UNC_MAP).
+ * Initial zonotope Z0: the minimum-area parallelogram that contains the set
+ * S of every theta the l, m box above can produce (S is curved, so Z0 is
+ * larger: 1.32 times S's convex hull at r = 0.2, a ratio that depends on r
+ * = PEND_REL_UNC only; a numerical search over parallelograms found none
+ * smaller, r = 0.2 and 0.5). With p = 1/l in [p1, p2] and w = Ts^2/m in
+ * [alpha, beta] (the constants below):
+ *   theta2 = -1 + Ts^2*g*p    (affine in p: work in the plane (p, theta3))
+ *   theta3 = w*p^2,  S = {(p, w*p^2): p in [p1, p2], w in [alpha, beta]}
+ * Four lines that enclose S:
+ *   - vertical sides p = p1, p = p2;
+ *   - top: the chord of beta*p^2, slope s = beta*(p1+p2), above S by
+ *     convexity;
+ *   - bottom: the highest line of slope s that stays below alpha*p^2 on
+ *     [p1, p2]. It touches where alpha*p^2 - s*p is smallest; its
+ *     derivative 2*alpha*p - s <= 2*alpha*p2 - s = -r*s < 0 (alpha/beta =
+ *     p1/p2 = (1-r)/(1+r)), so the minimum is at p2: the line through
+ *     (p2, alpha*p2^2).
+ * Vertices (slanted lines x vertical lines): V1 = (p1, beta*p1^2),
+ * V2 = (p2, beta*p2^2), V3 = (p2, alpha*p2^2), V4 = (p1, below V1).
+ * V1, V2, V3 are the images of (l, m) = (1.2 l0, 0.8 m0), (0.8 l0, 0.8 m0),
+ * (0.8 l0, 1.2 m0). In zonotope form, then p -> theta2 (generators take
+ * only the factor Ts^2*g):
+ *   c  = (V1 + V3)/2 = [-1 + Ts^2*g*(p1+p2)/2, (beta*p1^2 + alpha*p2^2)/2]
+ *   ga = (V2 - V1)/2 = [Ts^2*g*(p2-p1)/2, beta*(p2^2-p1^2)/2]   (top side)
+ *   gb = (V2 - V3)/2 = [0, (beta-alpha)*p2^2/2]                 (right side)
+ * theta1 = 2 for every l, m: its row of G is zero, so it is a certain
+ * parameter (setup.h, UNC_MAP).
  */
-struct PendulumZ0 { double c[nTheta]; double G[nTheta][nGens]; };
-constexpr PendulumZ0 pendulumZ0()
-{
-    const double p1 = 1.0 / ((1.0 + PEND_REL_UNC) * PEND_L0);
-    const double p2 = 1.0 / ((1.0 - PEND_REL_UNC) * PEND_L0);
-    const double alpha = Ts * Ts / ((1.0 + PEND_REL_UNC) * PEND_M0);
-    const double beta  = Ts * Ts / ((1.0 - PEND_REL_UNC) * PEND_M0);
-    const double gb = 0.5 * (beta - alpha) * p2 * p2;
-    PendulumZ0 z{};
-    z.c[0] = 2.0;
-    z.c[1] = -1.0 + Ts * Ts * PEND_G * (p1 + p2) / 2.0;
-    z.c[2] = beta * (p1 * p1 + p2 * p2) / 2.0 - gb;
-    z.G[1][0] = 0.5 * Ts * Ts * PEND_G * (p2 - p1);
-    z.G[2][0] = 0.5 * beta * (p2 * p2 - p1 * p1);
-    z.G[2][1] = gb;
-    return z;
-}
-constexpr PendulumZ0 PEND_Z0 = pendulumZ0();
+constexpr double PEND_P1    = 1.0 / ((1.0 + PEND_REL_UNC) * PEND_L0);   /* p = 1/l, smallest [1/m] */
+constexpr double PEND_P2    = 1.0 / ((1.0 - PEND_REL_UNC) * PEND_L0);   /* p = 1/l, largest  [1/m] */
+constexpr double PEND_ALPHA = Ts * Ts / ((1.0 + PEND_REL_UNC) * PEND_M0); /* w = Ts^2/m, smallest */
+constexpr double PEND_BETA  = Ts * Ts / ((1.0 - PEND_REL_UNC) * PEND_M0); /* w = Ts^2/m, largest  */
 static_assert(nGens == 2, "generatorsInit below lists two columns.");
 
-constexpr double thetaNominalInit[nTheta] = {PEND_Z0.c[0], PEND_Z0.c[1], PEND_Z0.c[2]};
+/* c = midpoint of the diagonal V1 V3 = (p1, beta*p1^2), (p2, alpha*p2^2), p mapped to theta2 */
+constexpr double thetaNominalInit[nTheta] = {
+    2.0,
+    -1.0 + Ts * Ts * PEND_G * (PEND_P1 + PEND_P2) / 2.0,
+    (PEND_BETA * PEND_P1 * PEND_P1 + PEND_ALPHA * PEND_P2 * PEND_P2) / 2.0};
+/* columns: ga = half the top side (V2 - V1)/2, gb = half the vertical side (V2 - V3)/2 */
 constexpr double generatorsInit[nTheta][nGens] = {
-    {PEND_Z0.G[0][0], PEND_Z0.G[0][1]},
-    {PEND_Z0.G[1][0], PEND_Z0.G[1][1]},
-    {PEND_Z0.G[2][0], PEND_Z0.G[2][1]}};
+    {0.0, 0.0},
+    {Ts * Ts * PEND_G * (PEND_P2 - PEND_P1) / 2.0, 0.0},
+    {PEND_BETA * (PEND_P2 * PEND_P2 - PEND_P1 * PEND_P1) / 2.0, (PEND_BETA - PEND_ALPHA) * PEND_P2 * PEND_P2 / 2.0}};
 /* Fixed true plant (testbench_settings::randomTruePlant false): the nominal
  * pendulum, theta(PEND_L0, PEND_M0). Not the zonotope centre: the map is
  * nonlinear, so the centre is not the image of the nominal l, m. */
