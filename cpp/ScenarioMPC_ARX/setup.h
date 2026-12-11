@@ -1003,6 +1003,8 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
 /* Test bench only (__SYNTHESIS__ is defined by Vitis HLS during synthesis,
  * not in C simulation): true when this call's strip missed the zonotope and
  * the update was skipped (controller.cpp). */
+/* true when this call skipped the update because of ADC clipping. */
+extern bool plClipSkip;
 extern bool plStripEmpty;
 #endif
 #endif  /* CTRL_MODE == CTRL_MODE_PL */

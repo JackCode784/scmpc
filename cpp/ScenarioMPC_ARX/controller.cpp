@@ -90,9 +90,16 @@ norm_input_type  uOptPrev[mpc::ctrlHrzn];
 norm_input_type  uAppliedCtrl;
 #endif
 
+#if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
+/* Steps for which an ADC-clipped output still sits in the PL regressor
+ * phi (Step 2): na after a clipped sample, counted down to 0. */
+unsigned char clipHold;
+#endif
 #if (CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL) && !defined(__SYNTHESIS__)
-/* Test bench only: the last call's strip missed the zonotope (setup.h). */
+/* Test bench only: the last call's strip missed the zonotope, or the update
+ * was skipped because of ADC clipping (setup.h). */
 bool plStripEmpty = false;
+bool plClipSkip = false;
 #endif
 
 /*
@@ -159,6 +166,9 @@ static bool initControllerState()
     for (int i = 0; i < mpc::ctrlHrzn; i++)      uOptPrev[i] = uGain * uHistInit[0] + uOff;
     #ifdef DELAY_COMPENSATION
     uAppliedCtrl = uGain * uHistInit[0] + uOff;
+    #endif
+    #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
+    clipHold = 0;
     #endif
     return true;
 }
@@ -415,27 +425,50 @@ digital_input_type controller(const digital_output_type yCurrDig,
         phiUnc[k] = phi[UNC_MAP.full[k]];
     }
 
+    /*
+     * ADC clipping. A code at 0 or 4095 says only that y(k) is at or beyond
+     * the edge of the ADC range: |y(k) - yhat(k)| <= q_y/2 fails, and no
+     * finite eps covers the strip (setup.h, EPS_UNNORM). The clipped sample
+     * also enters phi for the next na steps (phi(k) = [y(k-1) .. y(k-na),
+     * ...]). So the update is skipped while y(k) or any output in phi(k) is
+     * clipped: clipHold = na after a clipped y(k), minus 1 per step.
+     * Inputs need no test: uHistCtrl holds the sent, already saturated, u.
+     */
+    #ifdef CONVERSIONS_MODE
+    const bool yClipped = (yCurrDig == dig::codeMin) || (yCurrDig == dig::codeMax);
+    #else
+    const bool yClipped = false;   /* no ADC model: no clipping */
+    #endif
+    const bool clipSkip = yClipped || (clipHold != 0);
+    clipHold = yClipped ? (unsigned char)na
+             : (clipHold != 0) ? (unsigned char)(clipHold - 1) : (unsigned char)0;
+
+    /* Computed every call (fixed latency); applied only when not clipped. */
     const bool stripEmpty = boundStripZonotopeIntersectionNew(stripCenter, phiUnc, nrmlz::eps,
                                     thetaCenter, thetaGens,
                                     newCenter, newGens);
     #ifndef __SYNTHESIS__
-    plStripEmpty = stripEmpty;   /* test bench only: logged per step */
+    plStripEmpty = stripEmpty && !clipSkip;   /* test bench only: logged per step */
+    plClipSkip = clipSkip;
     #else
     (void)stripEmpty;            /* no port: the hardware only skips the update */
     #endif
 
     /* Copy result back into the shared global zonotope state. */
-    for (int i = 0; i < nUnc; i++) {
-        #ifdef PRAGMAS
-        #pragma HLS UNROLL
-        #endif
-        thetaCenter[i] = newCenter[i];
-        for (int j = 0; j < nGens; j++)
-        {
+    if (!clipSkip)
+    {
+        for (int i = 0; i < nUnc; i++) {
             #ifdef PRAGMAS
             #pragma HLS UNROLL
             #endif
-            thetaGens[i][j] = newGens[i][j];
+            thetaCenter[i] = newCenter[i];
+            for (int j = 0; j < nGens; j++)
+            {
+                #ifdef PRAGMAS
+                #pragma HLS UNROLL
+                #endif
+                thetaGens[i][j] = newGens[i][j];
+            }
         }
     }
 

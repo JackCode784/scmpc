@@ -154,6 +154,7 @@ int main(void)
     double thetaCenterLog[nUnc][nSim];
     double thetaGensLog[nUnc][nGens][nSim];
     int stripEmptyLog[nSim];   /* 1: the strip of step k missed the zonotope, update skipped */
+    int clipSkipLog[nSim];     /* 1: update of step k skipped, ADC-clipped output in y(k) or phi(k) */
     #endif
 
     /* Reference: the same for every run */
@@ -253,6 +254,7 @@ int main(void)
         digital_input_type uCtrlDig = controller(yMeasDig, yrefDig);
         #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
         stripEmptyLog[k] = plStripEmpty ? 1 : 0;
+        clipSkipLog[k] = plClipSkip ? 1 : 0;
         #endif
 
         /* Receding-horizon: only the first input of the solution is applied. */
@@ -310,7 +312,7 @@ int main(void)
     fprintf(fp, " uAppliedDigLog yMeasDigLog");
     #endif
     #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-    fprintf(fp, " vol thetaCenter thetaGens thetaTrue stripEmpty");
+    fprintf(fp, " vol thetaCenter thetaGens thetaTrue stripEmpty clipSkip");
     #endif
     fprintf(fp, " Ts\n");
 
@@ -356,7 +358,7 @@ int main(void)
             fprintf(fp, "%.9g", plant.theta[r]); if(i != nUnc-1) fprintf(fp, ";");
         }
         fprintf(fp, "]");
-        fprintf(fp, " %d", stripEmptyLog[k]);
+        fprintf(fp, " %d %d", stripEmptyLog[k], clipSkipLog[k]);
         #endif
 
         fprintf(fp, " %e\n", Ts);
@@ -402,6 +404,10 @@ int main(void)
         for (int k = 0; k < nSim; k++) nEmpty += stripEmptyLog[k];
         if (nEmpty > 0)
             printf("    PL: the strip missed the zonotope at %d steps (updates skipped): theta* outside Z0 or eps too small\n", nEmpty);
+        int nClip = 0;
+        for (int k = 0; k < nSim; k++) nClip += clipSkipLog[k];
+        if (nClip > 0)
+            printf("    PL: update skipped at %d steps for ADC clipping (code 0 or 4095 in y(k) or phi(k))\n", nClip);
     }
     #endif
     fflush(stdout); /* progress is visible during long (e.g. FIXED) multi-run simulations */
