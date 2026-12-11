@@ -59,17 +59,21 @@ digital_input_type ctrlU2dig(const norm_input_type uCtrl)
 	#ifdef PRAGMAS
 	#pragma HLS INLINE
 	#endif
-	digital_input_type uDig = conv::uConvCoeff*uCtrl + conv::uConvOffset;
 	#if !defined(FIXED) && defined(CONVERSIONS_MODE)
-	/* Emulate ADC saturation when using floating point. dig::codeMin/dig::codeMax
-	 * only exist under CONVERSIONS_MODE (setup.h); without it,
-	 * digital_input_type == input_type (types.h) and there is no ADC
-	 * code to saturate - the old #ifndef FIXED alone made "FIXED off +
-	 * CONVERSIONS_MODE off" (pure floating-point, no ADC/DAC modelling)
-	 * fail to compile with "dig::codeMin was not declared in this scope". */
-	uDig = (uDig < dig::codeMin) ? dig::codeMin :
-			(uDig > dig::codeMax) ? dig::codeMax :
-			uDig;
+	/* Floating point: round to the nearest code, ties to even, as the fixed-
+	 * point build does (digital_input_type is AP_RND_CONV) and as the ADC
+	 * model does on the y side (ADConvertY). Assigning the double to the int
+	 * code would truncate instead (up to 1 code low, not 1/2). Then emulate
+	 * DAC saturation. dig::codeMin/dig::codeMax only exist under
+	 * CONVERSIONS_MODE (setup.h); without it, digital_input_type ==
+	 * input_type (types.h) and there is no code to round or saturate. */
+	double uDigReal = std::nearbyint(conv::uConvCoeff*uCtrl + conv::uConvOffset);
+	uDigReal = (uDigReal < dig::codeMin) ? dig::codeMin :
+			(uDigReal > dig::codeMax) ? dig::codeMax :
+			uDigReal;
+	digital_input_type uDig = digital_input_type(uDigReal);
+	#else
+	digital_input_type uDig = conv::uConvCoeff*uCtrl + conv::uConvOffset;
 	#endif
 
 	#ifdef DEBUG_PRINT
