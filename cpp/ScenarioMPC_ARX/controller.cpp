@@ -49,8 +49,8 @@
  *  6. Snapshot uHistCtrl into uPast (before it is updated in step 9).
  *  7. Run MADS -> uOpt, warm-started from step 1b.
  *  7b. Save uOpt into uOptPrev, to seed step 1b on the NEXT call.
- *  8. Convert uOpt -> digital.
- *  9. Shift uHistCtrl <- [uOpt[0], u(k−1), ...].
+ *  8. Convert uOpt[0] -> digital, and back to the normalized value sent.
+ *  9. Shift uHistCtrl <- [sent u(k), u(k−1), ...].
  */
 
 #include "setup.h"
@@ -553,21 +553,28 @@ digital_input_type controller(const digital_output_type yCurrDig,
     }
 
     /* ------------------------------------------------------------------ */
-    /*  Step 8 - Update input history: push uOpt[0] into uHistCtrl           */
+    /*  Step 8 - Convert uOpt[0] to the DAC code                           */
+    /* ------------------------------------------------------------------ */
+    uOptDig = ctrlU2dig(uOptNorm[0]);
+    /* The input the plant receives: the code's value, normalized (rounded
+     * and saturated). The history stores it instead of uOptNorm[0], so the
+     * PL regressor phi holds exactly the plant's input (setup.h, EPS_UNNORM). */
+    const norm_input_type uSent = dig2ctrlU(uOptDig);
+
+    /* ------------------------------------------------------------------ */
+    /*  Step 9 - Update input history: push the sent input into uHistCtrl  */
     /* ------------------------------------------------------------------ */
     for (int i = nb + nd - 2; i > 0; i--)
         uHistCtrl[i] = uHistCtrl[i - 1];
     #ifdef DELAY_COMPENSATION
     /* u(k), applied during this interval, becomes the most recent past
-     * input; this call's result u(k+1) = uOptNorm[0] is applied at the next
-     * instant and is the next call's known input. */
+     * input; this call's result u(k+1) is applied at the next instant and
+     * is the next call's known input. */
     uHistCtrl[0] = uAppliedCtrl;
-    uAppliedCtrl = uOptNorm[0];
+    uAppliedCtrl = uSent;
     #else
-    uHistCtrl[0] = uOptNorm[0];   /* receding horizon: only u(k) is applied */
+    uHistCtrl[0] = uSent;   /* receding horizon: only u(k) is applied */
     #endif
- 
-    uOptDig = ctrlU2dig(uOptNorm[0]);
     
     #ifdef DEBUG_PRINT
     double yHistCtrl_f[na], uHistCtrl_f[nb+nd-1];

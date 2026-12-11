@@ -125,3 +125,16 @@ digital_input_type ctrlU2dig(const norm_input_type uCtrl)
 // 	digital_input_type uDig = dig::uADCGain * uAn + dig::uBias;
 // 	return uDig;
 // }
+
+/* Convert the code sent to the DAC back to the controller's normalized
+ * input: the value the plant actually receives (rounding and saturation
+ * included), which the controller stores in its input history so that the
+ * PL regressor holds no DAC error (setup.h, EPS_UNNORM). */
+norm_input_type dig2ctrlU(const digital_input_type uDig)
+{
+	#ifdef PRAGMAS
+	/* Single multiply-add, like dig2ctrlY. */
+	#pragma HLS INLINE
+	#endif
+	return conv::uBackCoeff*uDig + conv::uBackOffset;
+}

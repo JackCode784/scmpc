@@ -368,36 +368,6 @@ static_assert(nGens >= nUnc,
     "Fewer generators than uncertain parameters: the zonotope is flat (zero "
     "volume) in the uncertain space, which disables PL/AL's volume-based update.");
 
-/* ======================================================================
-   PL STRIP HALF-WIDTH  EPS_UNNORM  (physical output units)
-   ======================================================================
-   The PL strip |y(k) - phi(k)^T theta| <= eps must hold for the TRUE theta
-   at every step (Bravo, Alamo, Camacho, Assumption 1: eps bounds every
-   error in the regression equation, not only the noise). What eps must be
-   depends on where the noise n(k), |n(k)| <= SIGMA_UNNORM, enters:
-
-   - equation error (SENSOR_NOISE false): y(k) = phi(k)^T theta + n(k),
-     with phi(k) built from the MEASURED outputs. The residual is n(k):
-       eps = SIGMA_UNNORM.
-   - sensor noise (SENSOR_NOISE true): the plant evolves on the true output
-     ytrue, and the controller measures y(k) = ytrue(k) + n(k). With
-     ytrue(k) = sum_i a_i ytrue(k-i) + sum_j b_j u(k-nd-j+1) (exact ARX),
-     the residual on the measured data is
-       y(k) - phi(k)^T theta = n(k) - sum_{i=1..na} a_i n(k-i),
-     so |residual| <= SIGMA_UNNORM * (1 + sum_i |a_i|)   (triangle inequality;
-     attained when every n(k-i) = -sign(a_i) n(k) = +-SIGMA_UNNORM).
-     theta is unknown: |a_i| <= |c0_i| + Dg_i over the initial zonotope
-     (c0 = thetaNominalInit, Dg = DgInit.Dg), which contains it by assumption.
-   Not included (yet): ADC quantization, ADC clipping, model mismatch.
-   ====================================================================== */
-constexpr double sensorNoiseGain()
-{
-    double g = 1.0;   /* 1 + sum_{i<na} max_{theta in Z0} |a_i| */
-    for (int i = 0; i < na; i++)
-        g += ((thetaNominalInit[i] < 0.0) ? -thetaNominalInit[i] : thetaNominalInit[i]) + DgInit.Dg[i];
-    return g;
-}
-constexpr double EPS_UNNORM = SENSOR_NOISE ? SIGMA_UNNORM * sensorNoiseGain() : SIGMA_UNNORM;
 
 /* ======================================================================
    CONTROLLER STATE
@@ -627,6 +597,7 @@ namespace dig
     constexpr double uADCGain = codeRange / (UMAXPHYS - UMINPHYS);
     constexpr double uDACGain = (UMAXPHYS - UMINPHYS) / codeRange;
     constexpr double uBias = (codeMin*UMAXPHYS - codeMax*UMINPHYS) / (UMAXPHYS - UMINPHYS);
+    constexpr double yStep = (YMAXPHYS - YMINPHYS) / codeRange;   /* ADC step q_y (PL strip, EPS_UNNORM) */
     #else
     constexpr double yADCGain = 1.0;
     constexpr double yDACGain = 1.0;
@@ -634,8 +605,52 @@ namespace dig
     constexpr double uADCGain = 1.0;
     constexpr double uDACGain = 1.0;
     constexpr double uBias = 0.0;
+    constexpr double yStep = 0.0;   /* no ADC model: no quantization */
     #endif
 }
+
+/* ======================================================================
+   PL STRIP HALF-WIDTH  EPS_UNNORM  (physical output units)
+   ======================================================================
+   The PL strip |y(k) - phi(k)^T theta| <= eps must hold for the TRUE theta
+   at every step (Bravo, Alamo, Camacho, Assumption 1: eps bounds every
+   error in the regression equation, not only the noise). Derivation from
+   what the controller actually records:
+
+   - Plant (true theta = a, b; u = the DAC's output; noise |n(k)| <= SIGMA_UNNORM):
+       equation error (SENSOR_NOISE false):
+         y(k) = sum_i a_i y(k-i) + sum_j b_j u(k-nd-j+1) + n(k)
+       sensor noise (SENSOR_NOISE true): the same recursion, without n(k),
+         on the true output; the ADC sees y(k) + n(k).
+   - Controller: yhat(k) = (what the ADC sees) + d(k), |d(k)| <= q_y/2
+     (ADC rounding, q_y = dig::yStep; no clipping assumed), and uHistCtrl
+     holds the normalized value of the code it sent (controller.cpp,
+     step 9), i.e. exactly the u the plant received: no DAC term.
+   - Residual at the true theta, regressor phi(k) built from yhat and u:
+       equation error: n(k) + d(k) - sum_i a_i d(k-i)
+       sensor noise:   (n(k) + d(k)) - sum_i a_i (n(k-i) + d(k-i))
+     so, by the triangle inequality (attained when every term has the
+     worst sign), with G = 1 + sum_{i=1..na} |a_i|:
+       eps = SIGMA_UNNORM + (q_y/2) G       (equation error)
+       eps = (SIGMA_UNNORM + q_y/2) G       (sensor noise)
+     theta is unknown: |a_i| <= |c0_i| + Dg_i over the initial zonotope
+     (c0 = thetaNominalInit, Dg = DgInit.Dg), which contains it by assumption.
+   q_y = 0 without CONVERSIONS_MODE (no ADC model). Not included: ADC
+   clipping (the code then misses y by more than q_y/2), model mismatch
+   (e.g. the nonlinear pendulum against its ARX model), the fixed-point
+   rounding of the regressor and of the stored input (fractions of an LSB
+   of norm_*_type).
+   ====================================================================== */
+constexpr double sensorNoiseGain()
+{
+    double g = 1.0;   /* G = 1 + sum_{i<na} max_{theta in Z0} |a_i| */
+    for (int i = 0; i < na; i++)
+        g += ((thetaNominalInit[i] < 0.0) ? -thetaNominalInit[i] : thetaNominalInit[i]) + DgInit.Dg[i];
+    return g;
+}
+constexpr double EPS_UNNORM = SENSOR_NOISE
+    ? (SIGMA_UNNORM + 0.5 * dig::yStep) * sensorNoiseGain()    /* sensor noise   */
+    : SIGMA_UNNORM + 0.5 * dig::yStep * sensorNoiseGain();     /* equation error */
 
 namespace nrmlz
 {
@@ -800,6 +815,9 @@ namespace conv
     static const ctrl2dig_type uConvCoeff = double(dig::uADCGain)*double(nrmlz::uNormGainInverse);
     static const norm_output_type yConvOffset = double(nrmlz::yNormOffset) - double(dig::yDACGain)*double(dig::yBias)*double(nrmlz::yNormGain);
     static const ctrl2dig_offset_type uConvOffset = double(dig::uBias) - double(nrmlz::uNormOffset)*double(nrmlz::uNormGainInverse)*double(dig::uADCGain);
+    /* code sent -> normalized input (dig2ctrlU): u = uNormGain*(code - uBias)*uDACGain + uNormOffset */
+    static const udig2ctrl_type uBackCoeff = double(nrmlz::uNormGain)*double(dig::uDACGain);
+    static const norm_input_type uBackOffset = double(nrmlz::uNormOffset) - double(dig::uDACGain)*double(dig::uBias)*double(nrmlz::uNormGain);
 }
 /* ======================================================================
    FUNCTION PROTOTYPES
@@ -939,6 +957,7 @@ double          DAConvertU(const digital_input_type  uDig);
 /* Conversion functions to/from type used in controller */
 norm_output_type dig2ctrlY(const digital_output_type yDig);
 digital_input_type ctrlU2dig(const norm_input_type uCtrl);
+norm_input_type dig2ctrlU(const digital_input_type uDig);
 
 /* --- Passive learning (PL mode only) ---------------------------------- */
 #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL

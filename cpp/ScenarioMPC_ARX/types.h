@@ -223,6 +223,19 @@ typedef digital_input_type ctrl2dig_offset_type;
 #endif
 #endif
 
+/* Coefficient of dig2ctrlU (code sent -> normalized input, conv::uBackCoeff). */
+#if defined(FIXED) && defined(NRMLZ) && defined(CONVERSIONS_MODE)
+/* uNormGain*uDACGain = 2/4095, the same value as yConvCoeff (both normalized
+ * ranges are [-1, 1], both converters have 4095 steps). */
+typedef dig2ctrl_type udig2ctrl_type;
+#elif defined(FIXED)
+/* Test-only fixed-point modes (not the hardware configuration): not sized,
+ * wide enough for every system's uNormGain, uDACGain or their product. */
+typedef ap_ufixed<40,8,AP_RND_CONV,AP_SAT> udig2ctrl_type;
+#else
+typedef double udig2ctrl_type;
+#endif
+
 #ifndef NRMLZ
 /* no normalization: the controller works on the physical values */
 typedef output_type norm_output_type;
