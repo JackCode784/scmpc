@@ -216,6 +216,47 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
     if(!stripEmpty)
     {
         vol_type bestVol = zonotopeVolume(oldGens);
+
+        #if nGens == nUnc
+        proj_type maxGproj = 0;
+        int genId = -1;
+        for(int i = 0; i < nGens; i++) 
+        {
+            proj_type absGproj = gproj[i] < 0 ? -gproj[i] : gproj[i];
+            if(absGproj > maxGproj)
+            {
+                maxGproj = absGproj;
+                genId = i;
+            }
+        }
+
+        /* A smaller volume zonotope exists */
+        changed = (tsr < maxGproj) ? 1 : 0;
+
+        if(changed)
+        {
+            proj_inv_type invMaxGproj = 1 / gproj[genId];
+            // bestVol *= vol_type(tsr / maxGproj); // unused, useless for zonotope update
+
+            for(int i = 0; i < nUnc; i++)
+            {
+                #ifdef PRAGMAS
+                #pragma HLS UNROLL
+                #endif
+                newCenter[i] = oldCenter[i] + (tsc - cproj) * invMaxGproj * oldGens[i][genId];
+                
+                for(int j = 0; j < nGens; j++) 
+                {                    
+                    #ifdef PRAGMAS
+                    #pragma HLS UNROLL
+                    #endif
+                    newGens[i][j] = (j == genId) ? 
+                                    theta_type((tsr * invMaxGproj) * oldGens[i][j]) :
+                                    theta_type(oldGens[i][j] - ((gproj[j] * invMaxGproj) * oldGens[i][genId]));
+                }
+            }
+        }
+        #else
         theta_type tmpGens[nUnc][nGens];
 
         for(int genId = 0; genId < nGens; genId++)
@@ -282,6 +323,7 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
             }        
         }
     }
+    #endif
     
     if(!changed)
     {
