@@ -41,7 +41,7 @@ constexpr double Ts = 10e-3;    // Sampling time [s]; the ARX coefficients below
 constexpr double PEND_G       = 9.81;                  /* [m/s^2] */
 constexpr double PEND_L0      = 0.9;                   /* [m]  nominal length */
 constexpr double PEND_M0      = 0.2;                   /* [kg] nominal mass   */
-constexpr double PEND_REL_UNC = 0.5;                   /* l, m in nominal*(1 +- 0.2) */
+constexpr double PEND_REL_UNC = 0.5;                   /* l, m in nominal*(1 +- r) */
 
 /*
  * Initial zonotope Z0: the minimum-area parallelogram that contains the set
