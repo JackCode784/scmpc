@@ -223,7 +223,7 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
             int genId = -1;
             for(int i = 0; i < nGens; i++) 
             {
-                proj_type absGproj = gproj[i] < 0 ? -gproj[i] : gproj[i];
+                proj_type absGproj = gproj[i] < 0 ? proj_type(-gproj[i]) : proj_type(gproj[i]);
                 if(absGproj > maxGproj)
                 {
                     maxGproj = absGproj;

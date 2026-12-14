@@ -531,18 +531,18 @@ inline void generateReference(double yref[], int nSim)
     TbRng rng(testbench_settings::testbenchSeed+1);
     for (int k = 0; k < nSim; k++) yref[k] = 100.0 * rng.uniform();
 #elif ACTIVE_SYSTEM == SYSTEM_BUCK
-    for(int i = 0; i < nSim; i++) yref[i] = (i < 75) ? 3 :
-                                            (i < 150) ? 4 :
-                                            (i < 225) ? 5 : 7;
+    for(int i = 0; i < nSim; i++) yref[i] = (i < nSim / 4) ? 3 :
+                                            (i < nSim / 2) ? 4 :
+                                            (i < 3 * nSim / 4) ? 5 : 7;
 #elif ACTIVE_SYSTEM == SYSTEM_BUCK_LOSS
-    for(int i = 0; i < nSim; i++) yref[i] = (i < 75) ? 3 :
-                                            (i < 150) ? 4 :
-                                            (i < 225) ? 5 : 7;
+    for(int i = 0; i < nSim; i++) yref[i] = (i < nSim / 4) ? 3 :
+                                            (i < nSim / 2) ? 4 :
+                                            (i < 3 * nSim / 4) ? 5 : 7;
     // for(int i = 0; i < nSim; i++) yref[i] = (sin(2 * M_PI / 3 * i * 1e-2) > 0 ? 10 * sin(2 * M_PI / 3 * i * 1e-2) : -10 * sin(2 * M_PI / 3 * i * 1e-2));
 #elif ACTIVE_SYSTEM == SYSTEM_BUCK_ALBERTO
-    for(int i = 0; i < nSim; i++) yref[i] = (i < 75) ? 80 :
-                                            (i < 150) ? 60 :
-                                            (i < 225) ? 40 : 80;
+    for(int i = 0; i < nSim; i++) yref[i] = (i < nSim / 4) ? 80 :
+                                            (i < nSim / 2) ? 60 :
+                                            (i < 3 * nSim / 4) ? 40 : 80;
 #elif ACTIVE_SYSTEM == SYSTEM_GAIN_DEMO
     /*
      * Safe/low reference for the first third (both certainty-equivalent
@@ -553,9 +553,17 @@ inline void generateReference(double yref[], int nSim)
      * comment for the full derivation and the measured closed-loop
      * numbers this reference profile produces.
      */
-    for(int i = 0; i < nSim; i++) yref[i] = (i < 100) ? 1.0 : 4.9;
+    for(int i = 0; i < nSim; i++) yref[i] = (i < nSim/2) ? 1.0 : 4.9;
 #elif ACTIVE_SYSTEM == SYSTEM_INVERTED_PENDULUM
-    for(int i = 0; i < nSim; i++) yref[i] = 0.78;
+    // for(int i = 0; i < nSim; i++) yref[i] = 0.78;
+    for(int i = 0; i < nSim; i++) yref[i] = (i < nSim / 8) ? -0.4 :
+        (i < nSim / 4) ? 0 :
+        (i < 3 * nSim / 8) ? 0.4 :
+        (i < nSim / 2) ? 0.8 :
+        (i < 5 * nSim / 8) ? 0.4 :
+        (i < 3 * nSim / 4) ? 0.0 :
+        (i < 7 * nSim / 8) ? -0.4 :
+        -0.8;
 #endif  /* ACTIVE_SYSTEM */
 }
 

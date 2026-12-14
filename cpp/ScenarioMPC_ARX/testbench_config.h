@@ -12,7 +12,7 @@ namespace testbench_settings
     /**
      * Number of simulations steps in a single run. 
      */
-    constexpr int nSim = 500;
+    constexpr int nSim = 960;
 
     /** false: true plant = thetaTrueInit (system_configs.h), the same every run.
      *  true: a new true plant per run, drawn by plantSampleTrue(). */
