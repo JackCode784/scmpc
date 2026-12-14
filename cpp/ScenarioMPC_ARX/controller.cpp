@@ -100,6 +100,11 @@ unsigned char clipHold;
  * was skipped because of ADC clipping (setup.h). */
 bool plStripEmpty = false;
 bool plClipSkip = false;
+/* Test bench only: the last call's strip |plStripY - plStripPhi'theta| <=
+ * plStripEps in physical units, over the uncertain parameters (setup.h). */
+double plStripPhi[nUnc] = {};
+double plStripY = 0.0;
+double plStripEps = 0.0;
 #endif
 
 /*
@@ -450,6 +455,35 @@ digital_input_type controller(const digital_output_type yCurrDig,
     #ifndef __SYNTHESIS__
     plStripEmpty = stripEmpty && !clipSkip;   /* test bench only: logged per step */
     plClipSkip = clipSkip;
+    /*
+     * The strip in physical units, for the plots. The update works on
+     * |sc - p'theta_n| <= e_n with theta_n,i = (theta_i - c0_i)/Dg_i under
+     * NRMLZ (c0 = thetaNominalInit, Dg = DgInit.Dg) and theta_n = theta
+     * without it (c0 = 0, Dg = 1); sc, p, e are scaled by yNormGain
+     * (identity without NRMLZ). Substituting theta_n:
+     *   sc - p'theta_n = (sc + sum_i p_i c0_i/Dg_i) - sum_i (p_i/Dg_i) theta_i
+     * so, dividing by yNormGain:
+     *   a_i = p_i/(Dg_i yNormGain)                  (= the regressor entry)
+     *   b   = (sc + sum_i p_i c0_i/Dg_i)/yNormGain  (= y(k) minus the known
+     *                                                  terms of certain params)
+     *   eps = e_n/yNormGain                         (= EPS_UNNORM, rounded)
+     */
+    {
+        double b = double(stripCenter);
+        for (int i = 0; i < nUnc; i++)
+        {
+            #ifdef NRMLZ
+            const double dg = DgInit.Dg[UNC_MAP.full[i]];
+            const double c0 = thetaNominalInit[UNC_MAP.full[i]];
+            #else
+            const double dg = 1.0, c0 = 0.0;
+            #endif
+            plStripPhi[i] = double(phiUnc[i]) / (dg * nrmlz::yNormGain);   /* a_i */
+            b += double(phiUnc[i]) * c0 / dg;
+        }
+        plStripY = b / nrmlz::yNormGain;                                  /* b */
+        plStripEps = double(nrmlz::eps) / nrmlz::yNormGain;               /* eps */
+    }
     #else
     (void)stripEmpty;            /* no port: the hardware only skips the update */
     #endif

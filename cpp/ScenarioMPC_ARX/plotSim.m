@@ -37,6 +37,8 @@
 %   runs       : run indices to keep (default: all).
 %   detail     : true adds one detail figure per run. Default: true only
 %                when exactly one run is selected.
+%   zonotopes  : true adds one figure per passive-learning run with the
+%                zonotopes and strips (plotZonotopes.m). Default true.
 %
 % Figures
 %   per group : "Tracking" (y, Delta y, u); "Zonotope" (passive learning
@@ -46,6 +48,9 @@
 %               Delta y or u.
 %   per run   : "Detail" (tracking error, ADC/DAC codes, interval hull of
 %               Z_k per uncertain parameter), with opts.detail.
+%               "Zonotopes" (passive learning only, plotZonotopes.m): Z_0,
+%               every zonotope produced by an update, coloured by time, the
+%               strips that produced them and theta*, with opts.zonotopes.
 %   paired groups: "Comparison", one per set of groups with the same runs
 %               and the same true plants (same seed, plant model and
 %               system, checked on the summaries' plant parameters).
@@ -81,6 +86,12 @@ if opts.detail
         plotDetail(runs(r, :));
     end
 end
+if opts.zonotopes
+    for r = find(runs.hasZon)'
+        [~, name, ext] = fileparts(runs.file(r));
+        plotZonotopes(runs.data{r}, name + ext);
+    end
+end
 clusters = pairedClusters(runs);
 for c = 1:numel(clusters)
     plotComparison(runs(ismember(runs.group, clusters{c}), :));
@@ -95,7 +106,7 @@ end
 %  ---------------------------------------------------------------------
 function opts = withDefaults(opts)
 defaults = {"isVitisSim", false; "tags", strings(0); "fileName", strings(0); ...
-            "runs", []; "detail", []};
+            "runs", []; "detail", []; "zonotopes", true};
 for i = 1:size(defaults, 1)
     if ~isfield(opts, defaults{i, 1}) || isempty(opts.(defaults{i, 1}))
         opts.(defaults{i, 1}) = defaults{i, 2};
@@ -216,7 +227,8 @@ end
 % learning, the zonotope columns become numeric (nUnc per step), except
 % thetaGens (one nUnc x nGens matrix per step), and the diagnostics of
 % zonotopeDiagnostics.m are added: e (centre error), m (containment) and
-% d (half-widths of the interval hull).
+% d (half-widths of the interval hull). stripPhi, the strip's regressor,
+% becomes numeric too (nUnc per step; files written since it was logged).
 function T = readRun(file)
 T = readtable(file, VariableNamingRule="preserve", Delimiter=" ");
 T.k = (0:height(T)-1)';
@@ -234,6 +246,10 @@ if ismember("vol", T.Properties.VariableNames)   % CTRL_MODE_PL / CTRL_MODE_AL
     T.e = e(:);                                % ||D_G^-1 (c_k - theta*)||_inf
     T.m = m(:);                                % min ||xi||_inf s.t. G_k xi = theta* - c_k
     T.d = d';                                  % d_i(k) = sum_j |G_k(i,j)|, T x nUnc
+    if ismember("stripPhi", T.Properties.VariableNames)
+        S = cellfun(@str2num, T.stripPhi, UniformOutput=false);
+        T.stripPhi = [S{:}]';                  % T x nUnc: |stripY - stripPhi*theta| <= stripEps
+    end
 end
 end
 

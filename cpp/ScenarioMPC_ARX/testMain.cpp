@@ -155,6 +155,12 @@ int main(void)
     double thetaGensLog[nUnc][nGens][nSim];
     int stripEmptyLog[nSim];   /* 1: the strip of step k missed the zonotope, update skipped */
     int clipSkipLog[nSim];     /* 1: update of step k skipped, ADC-clipped output in y(k) or phi(k) */
+    /* strip of step k, physical: |stripYLog - stripPhiLog'theta| <= stripEpsLog
+     * over the uncertain parameters; row k's zonotope is Z_k (before this
+     * strip), row k+1's is the result of the update */
+    double stripPhiLog[nUnc][nSim];
+    double stripYLog[nSim];
+    double stripEpsLog[nSim];
     #endif
 
     /* Reference: the same for every run */
@@ -255,6 +261,9 @@ int main(void)
         #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
         stripEmptyLog[k] = plStripEmpty ? 1 : 0;
         clipSkipLog[k] = plClipSkip ? 1 : 0;
+        for (int i = 0; i < nUnc; i++) stripPhiLog[i][k] = plStripPhi[i];
+        stripYLog[k] = plStripY;
+        stripEpsLog[k] = plStripEps;
         #endif
 
         /* Receding-horizon: only the first input of the solution is applied. */
@@ -312,7 +321,7 @@ int main(void)
     fprintf(fp, " uAppliedDigLog yMeasDigLog");
     #endif
     #if CTRL_MODE == CTRL_MODE_PL || CTRL_MODE == CTRL_MODE_AL
-    fprintf(fp, " vol thetaCenter thetaGens thetaTrue stripEmpty clipSkip");
+    fprintf(fp, " vol thetaCenter thetaGens thetaTrue stripEmpty clipSkip stripPhi stripY stripEps");
     #endif
     fprintf(fp, " Ts\n");
 
@@ -358,7 +367,13 @@ int main(void)
             fprintf(fp, "%.9g", plant.theta[r]); if(i != nUnc-1) fprintf(fp, ";");
         }
         fprintf(fp, "]");
-        fprintf(fp, " %d %d", stripEmptyLog[k], clipSkipLog[k]);
+        fprintf(fp, " %d %d [", stripEmptyLog[k], clipSkipLog[k]);
+
+        /* Log the strip of step k (physical) */
+        for(int i = 0; i < nUnc; i++) {
+            fprintf(fp, "%.9g", stripPhiLog[i][k]); if(i != nUnc-1) fprintf(fp, ";");
+        }
+        fprintf(fp, "] %.9g %.9g", stripYLog[k], stripEpsLog[k]);
         #endif
 
         fprintf(fp, " %e\n", Ts);

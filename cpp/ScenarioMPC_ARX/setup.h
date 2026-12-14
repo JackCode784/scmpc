@@ -1006,6 +1006,11 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
 /* true when this call skipped the update because of ADC clipping. */
 extern bool plClipSkip;
 extern bool plStripEmpty;
+/* the last call's strip, physical units: |plStripY - plStripPhi'theta| <= plStripEps
+ * over the nUnc uncertain parameters (controller.cpp) */
+extern double plStripPhi[nUnc];
+extern double plStripY;
+extern double plStripEps;
 #endif
 #endif  /* CTRL_MODE == CTRL_MODE_PL */
 // Zonotope volume computation
