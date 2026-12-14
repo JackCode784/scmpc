@@ -406,8 +406,8 @@ static_assert(nGens >= nUnc,
      Initialized from uHistInit[0] (system_configs.h) so it is always 
      the same operating point as the input history.
    ====================================================================== */
-extern theta_type  thetaCenter[nUnc];
-extern theta_type  thetaGens  [nUnc][nGens];
+extern zono_type   thetaCenter[nUnc];
+extern zono_type   thetaGens  [nUnc][nGens];
 extern norm_output_type yHistCtrl[na];
 extern norm_input_type  uHistCtrl[nb + nd - 1];
 /* uOptPrev[mpc::ctrlHrzn] is declared extern further below, once mpc::ctrlHrzn itself
@@ -679,16 +679,81 @@ namespace nrmlz
     static const norm_input_type uNormMax = uNormGain*UMAX + double(uNormOffset);
     static const norm_input_type uNormMin = uNormGain*UMIN + double(uNormOffset);
     
-    /* PL strip half-width (EPS_UNNORM above) in normalized output units:
-     * every output, and so every residual, is scaled by yNormGain */
-    static const norm_noise_type eps = yNormGain*EPS_UNNORM;
     static const norm_output_type deltaYNorm = yNormGain * DELTAY;
 }
 
+/* ======================================================================
+   PL STRIP SCALE  2^STRIP_LOG2_SCALE
+   ======================================================================
+   Goal: one set of fixed-point strip types for every system. The strip
+   |sc - phi' theta_n| <= eps (controller.cpp, normalized zonotope
+   coordinates theta_n) has entries of very different size per system:
+   phi_i = yNormGain * Dg_i * x_i (x_i the physical sample) is at most
+   0.0128 for the pendulum (its uncertainty Dg is small) and 0.3 for
+   buck_loss, so a type sized for one wastes most of its bits on the other.
+   - The strip is homogeneous: multiplying sc, phi and eps by 2^s gives the
+     same set. Every quantity of the update (boundStripZonotopeIntersection.cpp)
+     then scales by 2^s, or by 2^-s for 1/gproj, and the products that build
+     the new zonotope ((tsc - cproj)/gproj, tsr/gproj, gproj_j/gproj_s) do not
+     change. So the new zonotope is the same.
+   - In floating point a power-of-two scaling is exact: outputs are bit for
+     bit those without it. In fixed point it is a shift (wiring).
+   - s is the largest integer with phiMax * 2^s < 1, where
+       phiMax = max_i yNormGain * Dg_i * max|x_i|
+     over the physical ranges [YMINPHYS, YMAXPHYS], [UMINPHYS, UMAXPHYS]
+     (the ADC/DAC codes cannot leave them). This is a bound, not a
+     measurement, so phi_type (range [-1, 1)) never saturates.
+   - Without NRMLZ, s = 0 (the strip is in physical units, sized per system).
+   ====================================================================== */
+constexpr double stripPhiMax()
+{
+    double m = 0.0;
+    for (int i = 0; i < nTheta; i++)
+    {
+        const double lo = (i < na) ? YMINPHYS : UMINPHYS;
+        const double hi = (i < na) ? YMAXPHYS : UMAXPHYS;
+        const double xMax = (-lo > hi) ? -lo : hi;
+        const double p = nrmlz::yNormGain * DgInit.Dg[i] * xMax;   /* max |phi_i| */
+        if (p > m) m = p;
+    }
+    return m;
+}
+constexpr int stripLog2Scale()
+{
+#ifdef NRMLZ
+    const double m = stripPhiMax();
+    if (m <= 0.0) return 0;                       /* no uncertain parameter */
+    int s = 0;
+    while (s < 30 && m * pow2(s + 1) < 1.0) s++;  /* largest s with m 2^s < 1 */
+    while (s > -30 && m * pow2(s) >= 1.0) s--;
+    return s;
+#else
+    return 0;
+#endif
+}
+constexpr int STRIP_LOG2_SCALE = stripLog2Scale();
+
 #ifdef FIXED
-/* With SENSOR_NOISE the strip is ~4x SIGMA_UNNORM: check it still fits */
-static_assert(nrmlz::yNormGain * EPS_UNNORM < pow2(norm_noise_type::iwidth - 1),
-    "The PL strip half-width yNormGain*EPS_UNNORM does not fit norm_noise_type.");
+/* exactly 2^s: one bit of weight 2^s, so a multiply by it is a shift */
+typedef ap_ufixed<1, STRIP_LOG2_SCALE + 1> strip_scale_type;
+#else
+typedef double strip_scale_type;
+#endif
+
+namespace nrmlz
+{
+    static const strip_scale_type stripScale = pow2(STRIP_LOG2_SCALE);
+    /* PL strip half-width in the strip's units: EPS_UNNORM above, times
+     * yNormGain (every output, so every residual, is scaled by it) and
+     * the strip scale 2^s */
+    static const norm_noise_type eps = yNormGain * EPS_UNNORM * pow2(STRIP_LOG2_SCALE);
+}
+
+#ifdef FIXED
+static_assert(nrmlz::yNormGain * EPS_UNNORM * pow2(STRIP_LOG2_SCALE) < pow2(norm_noise_type::iwidth - 1),
+    "The PL strip half-width yNormGain*EPS_UNNORM*2^s does not fit norm_noise_type.");
+static_assert(stripPhiMax() * pow2(STRIP_LOG2_SCALE) < pow2(phi_type::iwidth - 1),
+    "The scaled PL regressor does not fit phi_type.");
 #endif
 
 /*
@@ -805,6 +870,45 @@ static StripCoeffs computeStripCoeffs()
 }
 
 static const StripCoeffs stripCoeffs = computeStripCoeffs();
+
+#ifdef FIXED
+/* The strip coefficients are rounded into per-system types (system file):
+ * check that none saturates. The pendulum's myInvDmDg type, sized for the
+ * +-20 % zonotope, held 2^-8 while the +-50 % one needs 0.0128: the
+ * fixed-point strip was off by a factor 3.3 in its theta3 entry and cut
+ * theta* out. Same formulas as computeStripCoeffs (all compile-time). */
+struct StripCoeffBounds { double dg, qdg, c0, qc0; bool qdgNeg; };
+constexpr StripCoeffBounds stripCoeffBounds()
+{
+    StripCoeffBounds b{0.0, 0.0, 0.0, 0.0, false};
+    double qc0 = 0.0;
+    for (int i = 0; i < nTheta; i++)
+    {
+        const bool isY = (i < na);
+        const double r = isY ? 1.0 : nrmlz::yNormGain / nrmlz::uNormGain;
+        const double q = isY
+            ? (nrmlz::yNormMinPhys*YMAXPHYS - nrmlz::yNormMaxPhys*YMINPHYS) / (YMAXPHYS - YMINPHYS)
+            : (nrmlz::uNormMinPhys*UMAXPHYS - nrmlz::uNormMaxPhys*UMINPHYS) / (UMAXPHYS - UMINPHYS);
+        const double dg = r * DgInit.Dg[i], c0 = r * thetaNominalInit[i];
+        const double c0a = c0 < 0 ? -c0 : c0, qdg = -q * dg;
+        if (dg > b.dg) b.dg = dg;
+        if (qdg < 0) b.qdgNeg = true;
+        if ((qdg < 0 ? -qdg : qdg) > b.qdg) b.qdg = (qdg < 0 ? -qdg : qdg);
+        if (c0a > b.c0) b.c0 = c0a;
+        qc0 += q * c0;
+    }
+    b.qc0 = -qc0;
+    return b;
+}
+static_assert(stripCoeffBounds().dg < pow2(strip_coeff_type::iwidth),
+    "myInvDmDg does not fit strip_coeff_type (system file).");
+static_assert(stripCoeffBounds().qdg < pow2(strip_q_coeff_type::iwidth) && !stripCoeffBounds().qdgNeg,
+    "qmyInvDmDg does not fit strip_q_coeff_type (system file).");
+static_assert(stripCoeffBounds().c0 < pow2(strip_coeff_c0_type::iwidth - 1),
+    "myInvDmc0 does not fit strip_coeff_c0_type (system file).");
+static_assert(stripCoeffBounds().qc0 >= 0.0 && stripCoeffBounds().qc0 < pow2(strip_q_coeff_c0_type::iwidth),
+    "qmyInvDmc0 does not fit strip_q_coeff_c0_type (system file).");
+#endif
 
 /* Choose appropriate coefficients based on the operation modes.
     These serve as coefficients and offsets for computing
@@ -994,10 +1098,10 @@ norm_input_type dig2ctrlU(const digital_input_type uDig);
 bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter, 
                                     const phi_type phi[nUnc],
                                     const norm_noise_type stripRadius,
-                                    const theta_type oldCenter[nUnc],
-                                    const theta_type oldGens[nUnc][nGens], 
-                                    theta_type newCenter[nUnc], 
-                                    theta_type newGens[nUnc][nGens]);
+                                    const zono_type oldCenter[nUnc],
+                                    const zono_type oldGens[nUnc][nGens], 
+                                    zono_type newCenter[nUnc], 
+                                    zono_type newGens[nUnc][nGens]);
 
 #ifndef __SYNTHESIS__
 /* Test bench only (__SYNTHESIS__ is defined by Vitis HLS during synthesis,
@@ -1014,8 +1118,8 @@ extern double plStripEps;
 #endif
 #endif  /* CTRL_MODE == CTRL_MODE_PL */
 // Zonotope volume computation
-vol_type zonotopeVolume(const theta_type G[nUnc][nGens]);
+vol_type zonotopeVolume(const zono_type G[nUnc][nGens]);
 
 // (Generators) matrix determinant computation
-det_type matDet(const theta_type M[nUnc][nUnc]);
+det_type matDet(const zono_type M[nUnc][nUnc]);
 

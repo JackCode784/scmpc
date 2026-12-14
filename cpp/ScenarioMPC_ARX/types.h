@@ -96,19 +96,66 @@ typedef ap_ufixed<8,8> output_weight_type;
 
 #ifdef NRMLZ
 /* Normalized quantities: the same ranges for every system. */
-typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> theta_type;    // normalized zonotope, |theta| <= 1
+/*
+ * theta_type: the scenario models c + G xi (generateScenarios,
+ * computeArxCoeffs). In SCMPC the zonotope stays Z0, whose normalized hull
+ * is [-1, 1]. Passive learning moves it: Bravo's update contains strip and
+ * Z_k but need not lie inside Z_k, and the normalized centre reached
+ * |c| = 2.8 (buck, legacy setup, 10 x 960 steps in float), so PL needs one
+ * more integer bit (15 fractional bits: 3e-5 of the initial hull).
+ */
+#if CTRL_MODE == CTRL_MODE_SCMPC
+typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> theta_type;    // Z0's scenarios, |theta| <= 1
+#else
+typedef ap_fixed<WORD_LENGTH,3,AP_RND_CONV,AP_SAT> theta_type;    // PL: |theta| < 4
+#endif
+/*
+ * zono_type: the zonotope state (thetaCenter, thetaGens) and its update.
+ * The PL update shrinks the zonotope to a thin set (buck: smallest singular
+ * value of the normalized generators 0.009, buck_loss 0.002 after 960
+ * steps); stored in theta_type, the 1/2-LSB rounding of every update eroded
+ * that thin direction until the generators became singular and theta* was
+ * lost. 28 fractional bits (3.7e-9) keep it to 2e-6 of the thinnest width.
+ * The scenario datapath rounds it once into theta_type (controller.cpp),
+ * so this width costs nothing there.
+ */
+typedef ap_fixed<32,4,AP_RND_CONV,AP_SAT> zono_type;              // |c|, |g| < 8
 typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> norm_output_type;
 typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> norm_input_type;
-typedef ap_fixed<WORD_LENGTH,-2,AP_RND_CONV,AP_SAT> norm_noise_type; // [-my*SIGMA_UNNORM, my*SIGMA_UNNORM]
-typedef ap_fixed<WORD_LENGTH,1,AP_TRN,AP_SAT> phi_type;
-typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> strip_center_type;
+/*
+ * Passive-learning strip (controller.cpp, boundStripZonotopeIntersection.cpp).
+ * Sized from the strip's scaled form (setup.h, STRIP_LOG2_SCALE): sc, phi
+ * and eps are multiplied by 2^s, chosen per system so that |phi| < 1 by
+ * construction. Ranges below are in those scaled units; the measured ones
+ * are from 10 runs x 960 steps in float (pendulum ARX and nonlinear plant,
+ * buck and buck_loss with the legacy setup, 2026-12-14):
+ * s = 6 (pendulum), 2 (buck), 1 (buck_loss):
+ *   |phi| < 1 (bound), |sc| <= 1.07, eps 0.0100 (buck_loss) .. 0.164 (buck),
+ *   |gproj| <= 0.38, |cproj| <= 0.53, tight offsets <= 1.2,
+ *   1/max|gproj| <= 675 (buck_loss), normalized centre |c| <= 2.8 (buck).
+ * The fractional bits resolve the narrowest strip (buck_loss, eps = 0.0100)
+ * to about 1e-5 of its width, so the rounding of the update stays far
+ * below the residual margin (float: max residual 0.57 eps at theta*).
+ * Widths above 18 cost only multipliers in the PL update (nUnc*nGens
+ * products once per call), not in the MADS/cost-function datapath.
+ */
+typedef ap_fixed<25,1,AP_RND_CONV,AP_SAT> norm_noise_type;          // eps*2^s: 0.0100 .. 0.33
+typedef ap_fixed<25,1,AP_RND_CONV,AP_SAT> phi_type;                 // |phi*2^s| < 1 (STRIP_LOG2_SCALE)
+typedef ap_fixed<25,3,AP_RND_CONV,AP_SAT> strip_center_type;        // |sc*2^s| <= |eps| + sum|phi| < nUnc + 1 = 4 for nUnc <= 3
+/* Unscaled strip terms (controller.cpp): (sample - offset) holds every
+ * normalized sample exactly (16 fractional bits, |.| <= 3); the strip-centre
+ * accumulator holds each product (sample - offset)*myInvDmc0 exactly, so the
+ * cancellation y(k) - sum phi_i c0_i loses nothing before the one rounding
+ * into strip_center_type. */
+typedef ap_fixed<WORD_LENGTH+1,3,AP_RND_CONV,AP_SAT> strip_sample_type;
+typedef ap_fixed<48,8,AP_RND_CONV,AP_SAT> strip_acc_type;
 
 /* Passive learning (strip intersection, zonotope volume) */
-typedef ap_fixed<WORD_LENGTH,4,AP_RND_CONV,AP_SAT> output_strip_offset_type; // [-my*SIGMA_UNNORM-YNORMMAXPHYS,my*SIGMA_UNNORM+YNORMMAXPHYS]
-typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> proj_type; // |cproj| <= nTheta*0.44, |gproj| <=
-typedef ap_fixed<WORD_LENGTH,11,AP_RND_CONV,AP_SAT> proj_inv_type; // inverse of proj_type
-typedef ap_fixed<WORD_LENGTH,9,AP_RND_CONV,AP_SAT> support_strip_offset_type; // sum of nGen + 1 proj_type variables
-typedef ap_fixed<19,10,AP_RND_CONV,AP_SAT> tight_strip_center_type; // difference of tight strip offset
+typedef ap_fixed<26,4,AP_RND_CONV,AP_SAT> output_strip_offset_type;   // sc +- eps
+typedef ap_fixed<28,5,AP_RND_CONV,AP_SAT> proj_type;                  // phi'c, phi'g_j (|c| <= 4, |g| <= 2)
+typedef ap_fixed<36,12,AP_RND_CONV,AP_SAT> proj_inv_type;             // 1/max|gproj| in [0.2, 2048): PROJ_MIN below
+typedef ap_fixed<29,6,AP_RND_CONV,AP_SAT> support_strip_offset_type;  // sum_j |gproj_j| +- cproj
+typedef ap_fixed<29,6,AP_RND_CONV,AP_SAT> tight_strip_center_type;    // (offset0 -+ offset1)/2
 typedef ap_ufixed<WORD_LENGTH,3+1,AP_RND_CONV,AP_SAT> vol_type; // with normalization, it surely is smaller than 2^nTheta (max possible initial zonotope volume)
 typedef ap_fixed<WORD_LENGTH,3+2,AP_RND_CONV,AP_SAT> det_type; // with normalization, it can be proven that det is in [-2^(nTheta-1),2^(nTheta-1)]
 typedef ap_fixed<WORD_LENGTH,9,AP_RND_CONV,AP_SAT> elim_type; // possibly almost-singular matrix, factor variable, pivotAbs in matDet
@@ -192,10 +239,13 @@ typedef double       dig2ctrl_type;
 typedef double       ctrl2dig_type;
 typedef double       ctrl2dig_offset_type;
 typedef double       phi_type;
+typedef double       strip_sample_type;
+typedef double       strip_acc_type;
 typedef double       strip_center_type;
 typedef double       output_type;
 typedef double       input_type;
 typedef double       theta_type;
+typedef double       zono_type;
 typedef double       frac_type;
 typedef unsigned int u16_type;
 #ifdef CONVERSIONS_MODE
@@ -245,8 +295,22 @@ typedef output_type phi_type; // output_type likely "larger" than input_type
 typedef output_type strip_center_type; // output_type likely "larger" than input_type
 /* Without NRMLZ the effective coefficients ARE theta and the offset is 0 */
 typedef theta_type arx_coeff_type;
+#ifdef FIXED
+typedef theta_type zono_type;   /* the system file sizes theta_type for the physical zonotope */
+#endif
 #endif
 
 typedef support_strip_offset_type tight_strip_offset_type; // conservative, intersection of output and support strip
 typedef tight_strip_center_type tight_strip_radius_type; // they are sum/diff of same things
+
+/* Smallest |gproj| the PL update divides by (boundStripZonotopeIntersection.cpp):
+ * 1/|gproj| must fit proj_inv_type. A saturated reciprocal would shrink the
+ * new zonotope by more than the strip allows and could cut theta* out, so
+ * such a strip is not used (it is nearly orthogonal to every generator and
+ * carries little information). 0 in floating point: nothing changes there. */
+#ifdef FIXED
+constexpr double PROJ_MIN = 1.0 / double(1LL << (proj_inv_type::iwidth - 1));
+#else
+constexpr double PROJ_MIN = 0.0;
+#endif
 typedef norm_output_type  err_type;      // Tracking error  e(k) = y(k) - y_ref

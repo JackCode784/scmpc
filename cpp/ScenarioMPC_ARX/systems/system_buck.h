@@ -73,7 +73,7 @@ typedef ap_ufixed<32,  9, AP_RND_CONV, AP_SAT>  cost_type;
    typedef ap_ufixed<23,3,AP_RND_CONV,AP_SAT> strip_coeff_type;       // myInvDmDg
    typedef ap_ufixed<23,3,AP_RND_CONV,AP_SAT> strip_q_coeff_type;     // qmyInvDmDg
    typedef ap_fixed<22,3,AP_RND_CONV,AP_SAT> strip_coeff_c0_type;     // myInvDmc0
-   typedef ap_ufixed<21,0,AP_RND_CONV,AP_SAT> strip_q_coeff_c0_type;  // qmyInvDmc0
+   typedef ap_ufixed<22,1,AP_RND_CONV,AP_SAT> strip_q_coeff_c0_type;  // qmyInvDmc0: 1.00004 for BUCK (saturated at 1 - 2^-21 in <21,0>)
 
    /* Input weight weightR in normalized units.
     * FIXED multiplies by it (costFunctionArx), like floating point does. */

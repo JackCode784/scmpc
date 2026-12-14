@@ -66,10 +66,10 @@
 // void boundStripZonotopeIntersection(const output_type stripCenter, 
 //                                     const output_type yPast[na], 
 //                                     const input_type uSamples[nb + nd - 1], 
-//                                     const theta_type oldCenter[nTheta],
-//                                     const theta_type oldGens[nTheta][nTheta], 
-//                                     theta_type newCenter[nTheta], 
-//                                     theta_type newGens[nTheta][nTheta + 1])
+//                                     const zono_type oldCenter[nTheta],
+//                                     const zono_type oldGens[nTheta][nTheta], 
+//                                     zono_type newCenter[nTheta], 
+//                                     zono_type newGens[nTheta][nTheta + 1])
 // {
 //     // Lambda computation
 //     alg_type lambda[nTheta];
@@ -113,12 +113,12 @@
 //     }
 
 //     for (int i = 0; i < nTheta; i++)
-//         newCenter[i] = (theta_type)(lambda[i] * term) + oldCenter[i];
+//         newCenter[i] = (zono_type)(lambda[i] * term) + oldCenter[i];
         
 //     /* New generators */
 //     for (int i = 0; i < nTheta; i++)
 //     {
-//         newGens[i][nTheta] = (theta_type)(lambda[i] * (alg_type)nrmlz::sigma);
+//         newGens[i][nTheta] = (zono_type)(lambda[i] * (alg_type)nrmlz::sigma);
 
 //         for (int j = 0; j < nTheta; j++)
 //         {
@@ -132,7 +132,7 @@
 //         {
 //             for (int k = 0; k < nTheta; k++)
 //             {
-//                 newGens[i][j] += (theta_type)(tmp[i][k] * (alg_type)oldGens[k][j]);
+//                 newGens[i][j] += (zono_type)(tmp[i][k] * (alg_type)oldGens[k][j]);
 //             }
 //         }
 //     }
@@ -148,10 +148,10 @@ constexpr bool FAST_STRIP_UPDATE = (nGens == nUnc);
 bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter, 
                                     const phi_type phi[nUnc],
                                     const norm_noise_type stripRadius,
-                                    const theta_type oldCenter[nUnc],
-                                    const theta_type oldGens[nUnc][nGens], 
-                                    theta_type newCenter[nUnc], 
-                                    theta_type newGens[nUnc][nGens])
+                                    const zono_type oldCenter[nUnc],
+                                    const zono_type oldGens[nUnc][nGens], 
+                                    zono_type newCenter[nUnc], 
+                                    zono_type newGens[nUnc][nGens])
 {
     /* ------------------------------------------------------------------
     * Step 1 — Assemble the regressor vector phi = [yPast | uSamples]
@@ -232,11 +232,15 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
             }
 
             /* A smaller volume zonotope exists */
-            changed = (tsr < maxGproj) ? 1 : 0;
+            /* PROJ_MIN (types.h): 1/maxGproj must fit proj_inv_type; 0 in float */
+            changed = (tsr < maxGproj && maxGproj >= PROJ_MIN) ? 1 : 0;
 
             if(changed)
             {
-                proj_inv_type invMaxGproj = 1 / gproj[genId];
+                /* proj_inv_type(1), not 1: an ap_fixed quotient keeps the
+                 * DIVIDEND's fractional bits, so int 1 / gproj is an integer
+                 * (and wrapped: 1/0.0123 gave 17, not 81) */
+                proj_inv_type invMaxGproj = proj_inv_type(1) / gproj[genId];
                 // bestVol *= vol_type(tsr / maxGproj); // unused, useless for zonotope update
 
                 for(int i = 0; i < nUnc; i++)
@@ -252,8 +256,8 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                         #pragma HLS UNROLL
                         #endif
                         newGens[i][j] = (j == genId) ? 
-                                        theta_type((tsr * invMaxGproj) * oldGens[i][j]) :
-                                        theta_type(oldGens[i][j] - ((gproj[j] * invMaxGproj) * oldGens[i][genId]));
+                                        zono_type((tsr * invMaxGproj) * oldGens[i][j]) :
+                                        zono_type(oldGens[i][j] - ((gproj[j] * invMaxGproj) * oldGens[i][genId]));
                     }
                 }
             }
@@ -261,7 +265,7 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
         else
         {
             vol_type bestVol = zonotopeVolume(oldGens);
-            theta_type tmpGens[nUnc][nGens];
+            zono_type tmpGens[nUnc][nGens];
 
             for(int genId = 0; genId < nGens; genId++)
             {
@@ -283,9 +287,9 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                 */
                 #endif
 
-                if(gproj[genId] != 0)
+                if(gproj[genId] != 0 && (gproj[genId] < 0 ? proj_type(-gproj[genId]) : gproj[genId]) >= PROJ_MIN)   /* PROJ_MIN: types.h */
                 {
-                    proj_inv_type gprojinv = 1 / gproj[genId];
+                    proj_inv_type gprojinv = proj_inv_type(1) / gproj[genId];   /* not 1 / gproj: see the fast path */
                     for(int i = 0; i < nUnc; i++)
                     {
                         #ifdef PRAGMAS
@@ -297,8 +301,8 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                             #pragma HLS UNROLL
                             #endif
                             tmpGens[i][j] = (j == genId) ? 
-                                            theta_type((tsr * gprojinv) * oldGens[i][j]) :
-                                            theta_type(oldGens[i][j] - ((gproj[j] * gprojinv) * oldGens[i][genId]));
+                                            zono_type((tsr * gprojinv) * oldGens[i][j]) :
+                                            zono_type(oldGens[i][j] - ((gproj[j] * gprojinv) * oldGens[i][genId]));
                         }
                     }
                     vol_type tmpVol = zonotopeVolume(tmpGens);

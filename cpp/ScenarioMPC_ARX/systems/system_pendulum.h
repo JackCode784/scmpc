@@ -117,8 +117,9 @@ typedef ap_fixed<WORD_LENGTH,3,AP_RND_CONV,AP_SAT> input_type;    // [-4, 4) for
 typedef ap_fixed<WORD_LENGTH,0> noise_type;                       // SIGMA_UNNORM = 2.2e-4
 /*
  * Strip/normalization constants (setup.h's computeStripCoeffs), here:
- *   myInvDmDg = [0, 2.46e-4, 2.17e-3]          qmyInvDmDg = 0
- *   myInvDmc0 = [2, -0.998772, 2.72e-3]       qmyInvDmc0 = 0
+ *   myInvDmDg = [0, 7.27e-4, 1.28e-2]          qmyInvDmDg = 0
+ *   myInvDmc0 = [2, -0.998547, 3.66e-3]       qmyInvDmc0 = 0
+ * (+-50 % l, m; setup.h asserts that each fits its type)
  * (offsets are 0: the ranges are symmetric). The pendulum's uncertainty is
  * tiny next to its coefficients - a2 = -0.998821 sits only 1.2e-3 from the
  * marginally stable -1 - so these need far more fractional bits than the
@@ -127,16 +128,15 @@ typedef ap_fixed<WORD_LENGTH,0> noise_type;                       // SIGMA_UNNOR
  * Constants only, rounded once at initialization: AP_RND_CONV/AP_SAT cost no
  * hardware and keep the error within 1/2 LSB (AP_TRN: 1 LSB, biased).
  */
-typedef ap_ufixed<25,-8,AP_RND_CONV,AP_SAT> strip_coeff_type;      // myInvDmDg  < 2^-8 = 3.9e-3, 33 fractional bits
-typedef ap_ufixed<25,-8,AP_RND_CONV,AP_SAT> strip_q_coeff_type;    // qmyInvDmDg (0 here)
+typedef ap_ufixed<25,-6,AP_RND_CONV,AP_SAT> strip_coeff_type;      // myInvDmDg <= 0.0128 < 2^-6, 31 fractional bits
+typedef ap_ufixed<25,-6,AP_RND_CONV,AP_SAT> strip_q_coeff_type;    // qmyInvDmDg (0 here)
 typedef ap_fixed<25,3,AP_RND_CONV,AP_SAT> strip_coeff_c0_type;     // myInvDmc0: 2.0 needs 3 integer bits; 22 fractional bits (2.4e-7)
 typedef ap_ufixed<21,0,AP_RND_CONV,AP_SAT> strip_q_coeff_c0_type;  // qmyInvDmc0 (0 here)
 /*
- * The passive-learning types in types.h (phi_type, proj_type, ...) are the
- * buck converters' ones: they compile in every CTRL_MODE, but are NOT
- * sized or validated for the pendulum (its normalized regressor
- * phi = sample*myInvDmDg is ~1e-3, far below what phi_type/proj_type
- * resolve well). CTRL_MODE_SCMPC never uses them.
+ * The passive-learning types in types.h (phi_type, proj_type, ...) serve
+ * every system: setup.h scales the strip by 2^STRIP_LOG2_SCALE (6 here,
+ * computed from Z0), which brings the pendulum's regressor (|phi| <= 0.0128
+ * unscaled) to the same range as the buck converters'.
  */
 #ifndef CONVERSIONS_MODE
 /* Normalization gains 2/(YMAXPHYS-YMINPHYS) and (UMAXPHYS-UMINPHYS)/2

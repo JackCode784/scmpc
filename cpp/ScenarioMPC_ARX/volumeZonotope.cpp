@@ -72,7 +72,7 @@
                      C++ requires a compile-time constant second dimension.
    @return           det(M[0..nUnc-1][0..nUnc-1]).  Returns 0 for singular M.
    ====================================================================== */
-det_type matDet(const theta_type M[nUnc][nUnc])
+det_type matDet(const zono_type M[nUnc][nUnc])
 {
     /* Working copy */
     elim_type A[nUnc][nUnc];
@@ -294,7 +294,7 @@ det_type matDet(const theta_type M[nUnc][nUnc])
    This is the maximum area / minimum latency configuration; if area
    is constrained, remove the unroll pragma and let HLS pipeline instead.
    ====================================================================== */
-vol_type zonotopeVolume(const theta_type G[nUnc][nGens])
+vol_type zonotopeVolume(const zono_type G[nUnc][nGens])
 {
     vol_type vol = 0;
 
@@ -355,7 +355,7 @@ vol_type zonotopeVolume(const theta_type G[nUnc][nGens])
         if (nbits == nUnc)
         {
             /* Extract the nUnc * nUnc submatrix corresponding to mask. */
-            theta_type sub[nUnc][nUnc];
+            zono_type sub[nUnc][nUnc];
 
             /* Fill active columns in the order they appear in the mask. */
             int col = 0;

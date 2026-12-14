@@ -62,8 +62,8 @@
    No "static" - external linkage is required so all translation units
    share the same storage.
    ====================================================================== */
-theta_type  thetaCenter[nUnc];
-theta_type  thetaGens  [nUnc][nGens];
+zono_type   thetaCenter[nUnc];
+zono_type   thetaGens  [nUnc][nGens];
 norm_output_type yHistCtrl[na];
 norm_input_type  uHistCtrl[nb + nd - 1];
 /*
@@ -296,8 +296,8 @@ digital_input_type controller(const digital_output_type yCurrDig,
         * aliasing would corrupt the computation.
         * After the call we copy the result back into the globals.
         */
-    theta_type newCenter[nUnc];
-    theta_type newGens  [nUnc][nGens];
+    zono_type newCenter[nUnc];
+    zono_type newGens  [nUnc][nGens];
     #ifdef PRAGMAS
     /*
      * Declared here (their point of storage) rather than inside
@@ -328,10 +328,21 @@ digital_input_type controller(const digital_output_type yCurrDig,
      */
     #pragma HLS ARRAY_PARTITION variable=phi complete dim=1
     #endif
-    strip_center_type stripCenter = yCurrNorm;
+    strip_center_type stripCenter;
     #ifdef NRMLZ
-
-    /* Compute \tilde{phi} - offsets */
+    /*
+     * Strip in the scaled normalized form (setup.h, STRIP_LOG2_SCALE):
+     *   x_i = sample_i - offset_i                    (= Dm_i * physical sample)
+     *   sc  = 2^s ((yCurrNorm - yNormOffset) - sum_i x_i * myInvDmc0[i])
+     *   phi_i = 2^s * x_i * myInvDmDg[i]
+     * sc is a small difference of O(1) terms (y(k) - 2y(k-1) + ... for the
+     * pendulum), so it is accumulated exactly (strip_acc_type) and rounded
+     * once; the multiply by 2^s (nrmlz::stripScale) is a shift.
+     */
+    strip_sample_type x[nTheta];
+    #ifdef PRAGMAS
+    #pragma HLS ARRAY_PARTITION variable=x complete dim=1
+    #endif
     for(int i = 0; i < na; i++)
     {
         #ifdef PRAGMAS
@@ -343,23 +354,22 @@ digital_input_type controller(const digital_output_type yCurrDig,
          * this subtract in as many cycles as the target clock needs. */
         #pragma HLS UNROLL
         #endif
-        phi[i] = (yHistCtrl[i] - nrmlz::yNormOffset);
+        x[i] = yHistCtrl[i] - nrmlz::yNormOffset;
     }
     for(int i = 0; i < nb; i++)
     {
         #ifdef PRAGMAS
         #pragma HLS UNROLL
         #endif
-        phi[i+na] = (uHistCtrl[i+nd-1] - nrmlz::uNormOffset);
+        x[i+na] = uHistCtrl[i+nd-1] - nrmlz::uNormOffset;
     }
 
-    /* Use (\tilde{phi} - offsets) to multiply by my*Dm^-1*c0 */
-    stripCenter -= nrmlz::yNormOffset;
+    strip_acc_type scAcc = yCurrNorm - nrmlz::yNormOffset;
     for(int i = 0; i < nTheta; i++)
     {
         #ifdef PRAGMAS
         /*
-         * This IS a genuine reduction (stripCenter accumulates across i),
+         * This IS a genuine reduction (scAcc accumulates across i),
          * unlike the elementwise loops above - but nTheta<=6 and the body
          * is a plain multiply+subtract (no division, unlike the matDet/
          * zonotopeVolume/boundStripZonotopeIntersectionNew loops fixed
@@ -369,8 +379,9 @@ digital_input_type controller(const digital_output_type yCurrDig,
          */
         #pragma HLS UNROLL
         #endif
-        stripCenter -= phi[i] * stripCoeffs.myInvDmc0[i];
+        scAcc -= x[i] * stripCoeffs.myInvDmc0[i];
     }
+    stripCenter = scAcc * nrmlz::stripScale;
 
     /* Conclude phi computation */
     for(int i = 0; i < nTheta; i++)
@@ -378,11 +389,12 @@ digital_input_type controller(const digital_output_type yCurrDig,
         #ifdef PRAGMAS
         #pragma HLS UNROLL
         #endif
-        phi[i] *= stripCoeffs.myInvDmDg[i];
+        phi[i] = (x[i] * stripCoeffs.myInvDmDg[i]) * nrmlz::stripScale;
     }
 
     #else /* Unnormalized case */
     /* The strip uses original, unnormalized I/O samples */
+    stripCenter = yCurrNorm;
     for(int i = 0; i < na; i++)
     {
         #ifdef PRAGMAS
@@ -462,13 +474,14 @@ digital_input_type controller(const digital_output_type yCurrDig,
      * without it (c0 = 0, Dg = 1); sc, p, e are scaled by yNormGain
      * (identity without NRMLZ). Substituting theta_n:
      *   sc - p'theta_n = (sc + sum_i p_i c0_i/Dg_i) - sum_i (p_i/Dg_i) theta_i
-     * so, dividing by yNormGain:
-     *   a_i = p_i/(Dg_i yNormGain)                  (= the regressor entry)
-     *   b   = (sc + sum_i p_i c0_i/Dg_i)/yNormGain  (= y(k) minus the known
-     *                                                  terms of certain params)
-     *   eps = e_n/yNormGain                         (= EPS_UNNORM, rounded)
+     * so, dividing by yNormGain and by the strip scale 2^s (setup.h):
+     *   a_i = p_i/(Dg_i yNormGain 2^s)                  (= the regressor entry)
+     *   b   = (sc + sum_i p_i c0_i/Dg_i)/(yNormGain 2^s) (= y(k) minus the known
+     *                                                      terms of certain params)
+     *   eps = e_n/(yNormGain 2^s)                        (= EPS_UNNORM, rounded)
      */
     {
+        const double g = nrmlz::yNormGain * pow2(STRIP_LOG2_SCALE);
         double b = double(stripCenter);
         for (int i = 0; i < nUnc; i++)
         {
@@ -478,11 +491,11 @@ digital_input_type controller(const digital_output_type yCurrDig,
             #else
             const double dg = 1.0, c0 = 0.0;
             #endif
-            plStripPhi[i] = double(phiUnc[i]) / (dg * nrmlz::yNormGain);   /* a_i */
+            plStripPhi[i] = double(phiUnc[i]) / (dg * g);                  /* a_i */
             b += double(phiUnc[i]) * c0 / dg;
         }
-        plStripY = b / nrmlz::yNormGain;                                  /* b */
-        plStripEps = double(nrmlz::eps) / nrmlz::yNormGain;               /* eps */
+        plStripY = b / g;                                                 /* b */
+        plStripEps = double(nrmlz::eps) / g;                              /* eps */
     }
     #else
     (void)stripEmpty;            /* no port: the hardware only skips the update */
@@ -541,6 +554,31 @@ digital_input_type controller(const digital_output_type yCurrDig,
      * flow visible to the HLS scheduler.  The values are the most recent
      * ones: updated by step 2 in PL mode, or fixed at init in SCMPC mode.
      */
+    /* The zonotope state is zono_type (types.h); the scenario datapath
+     * works in theta_type: round it once here (identity in float). */
+    theta_type centerT[nUnc];
+    theta_type gensT[nUnc][nGens];
+    #ifdef PRAGMAS
+    /* Read through fully unrolled loops (generateScenarios,
+     * computeArxCoeffs), like thetaCenter/thetaGens: registers. */
+    #pragma HLS ARRAY_PARTITION variable=centerT complete dim=1
+    #pragma HLS ARRAY_PARTITION variable=gensT   complete dim=0
+    #endif
+    for (int i = 0; i < nUnc; i++)
+    {
+        #ifdef PRAGMAS
+        #pragma HLS UNROLL
+        #endif
+        centerT[i] = thetaCenter[i];
+        for (int j = 0; j < nGens; j++)
+        {
+            #ifdef PRAGMAS
+            #pragma HLS UNROLL
+            #endif
+            gensT[i][j] = thetaGens[i][j];
+        }
+    }
+
     theta_type thetaScenarios[scen::nScen][nUnc];
     #ifdef PRAGMAS
     /*
@@ -554,7 +592,7 @@ digital_input_type controller(const digital_output_type yCurrDig,
     #pragma HLS ARRAY_PARTITION variable=thetaScenarios complete dim=0
     #endif
     #if defined(USE_SCENS_COST) || defined(USE_SCENS_CONSTR)
-    generateScenarios(thetaScenarios, thetaCenter, thetaGens);
+    generateScenarios(thetaScenarios, centerT, gensT);
     #endif
 
     /* ------------------------------------------------------------------ */
@@ -574,7 +612,7 @@ digital_input_type controller(const digital_output_type yCurrDig,
     #pragma HLS ARRAY_PARTITION variable=arxCoeff  complete dim=0
     #pragma HLS ARRAY_PARTITION variable=arxOffset complete dim=1
     #endif
-    computeArxCoeffs(thetaScenarios, thetaCenter, arxCoeff, arxOffset);
+    computeArxCoeffs(thetaScenarios, centerT, arxCoeff, arxOffset);
 
     /* ------------------------------------------------------------------ */
     /*  Step 5 - Update output history: push y(k) into yHistCtrl             */
