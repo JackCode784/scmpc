@@ -37,8 +37,9 @@
 %   runs       : run indices to keep (default: all).
 %   detail     : true adds one detail figure per run. Default: true only
 %                when exactly one run is selected.
-%   zonotopes  : true adds one figure per passive-learning run with the
-%                zonotopes and strips (plotZonotopes.m). Default true.
+%   zonotopes  : true adds one figure per passive-learning experiment,
+%                one tile per run, with the zonotopes and strips
+%                (plotZonotopes.m). Default true.
 %
 % Figures
 %   per group : "Tracking" (y, Delta y, u); "Zonotope" (passive learning
@@ -46,11 +47,12 @@
 %               error e_k, containment m_k). Several runs are
 %               overlaid, red when the run violates a constraint on y,
 %               Delta y or u.
+%               "Zonotopes" (passive learning only, plotZonotopes.m, with
+%               opts.zonotopes): one tile per run with Z_0, every zonotope
+%               produced by an update, the strips that produced them and
+%               theta* (3-D for nUnc = 3).
 %   per run   : "Detail" (tracking error, ADC/DAC codes, interval hull of
 %               Z_k per uncertain parameter), with opts.detail.
-%               "Zonotopes" (passive learning only, plotZonotopes.m): Z_0,
-%               every zonotope produced by an update, coloured by time, the
-%               strips that produced them and theta*, with opts.zonotopes.
 %   paired groups: "Comparison", one per set of groups with the same runs
 %               and the same true plants (same seed, plant model and
 %               system, checked on the summaries' plant parameters).
@@ -87,9 +89,9 @@ if opts.detail
     end
 end
 if opts.zonotopes
-    for r = find(runs.hasZon)'
-        [~, name, ext] = fileparts(runs.file(r));
-        plotZonotopes(runs.data{r}, name + ext);
+    for g = 1:numel(groups)
+        R = runs(runs.group == groups{g} & runs.hasZon, :);
+        if height(R) > 0, plotZonotopes(R.data, R.run, groups{g}); end
     end
 end
 clusters = pairedClusters(runs);
