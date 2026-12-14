@@ -45,4 +45,4 @@ static_assert(testbench_settings::computeDelayFraction >= 0.0 && testbench_setti
 
 #define PLANT_MODEL_ARX      0   // controller's ARX structure, true theta: every system has it
 #define PLANT_MODEL_PHYSICS  1   // the system's own model, if it has one
-#define PLANT_MODEL          PLANT_MODEL_PHYSICS
+#define PLANT_MODEL          PLANT_MODEL_ARX
