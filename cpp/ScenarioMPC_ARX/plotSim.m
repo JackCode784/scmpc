@@ -381,8 +381,13 @@ if overlay
     title(ax(3), head + sprintf('%d of %d runs always contain \\theta^*', ...
         nnz(isnan(runsG.firstExit)), height(runsG)));
 else
-    title(ax(3), head + sprintf('%.0f%% of steps contain \\theta^*, first exit at k = %s', ...
-        100 * runsG.fracContained, string(runsG.firstExit)));   % "NaN": theta* never leaves
+    if isnan(runsG.firstExit)
+        exitStr = "never";                 % string(NaN) is <missing>, which sprintf rejects
+    else
+        exitStr = sprintf('k = %d', runsG.firstExit);
+    end
+    title(ax(3), head + sprintf('%.0f%% of steps contain \\theta^*, first exit: %s', ...
+        100 * runsG.fracContained, exitStr));
 end
 xlabel(ax(3), 'time [s]');
 linkaxes(ax, "x");
