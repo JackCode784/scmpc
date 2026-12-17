@@ -845,69 +845,104 @@ struct StripCoeffs
     strip_q_coeff_c0_type qmyInvDmc0;
 };
 
-static StripCoeffs computeStripCoeffs()
+/* The same coefficients in double, for given I/O offsets q_y, q_u: the one
+ * formula behind both the constants the datapath reads (computeStripCoeffs,
+ * with the offsets as rounded into the normalized types) and the range
+ * checks below (exact offsets, at compile time). */
+struct StripCoeffsDouble
 {
-    StripCoeffs out{};
-    double qmyInvDmc0Acc = 0.0;
+    double myInvDmDg[nTheta];
+    double qmyInvDmDg[nTheta];
+    double myInvDmc0[nTheta];
+    double qmyInvDmc0;
+};
 
+constexpr StripCoeffsDouble stripCoeffsDouble(double qy, double qu)
+{
+    StripCoeffsDouble d{};
     for (int i = 0; i < nTheta; i++)
     {
-        const bool   isY        = (i < na);
-        const double gainRatio  = isY ? 1.0 : double(nrmlz::yNormGain) / double(nrmlz::uNormGain);
-        const double qi         = isY ? double(nrmlz::yNormOffset)    : double(nrmlz::uNormOffset);
+        const bool   isY       = (i < na);
+        const double gainRatio = isY ? 1.0 : nrmlz::yNormGain / nrmlz::uNormGain;
+        const double qi        = isY ? qy : qu;
 
-        const double myInvDmDg_i = gainRatio * DgInit.Dg[i];
-        const double myInvDmc0_i = gainRatio * double(thetaNominalInit[i]);
-
-        out.myInvDmDg[i]  = myInvDmDg_i;
-        out.qmyInvDmDg[i] = -qi * myInvDmDg_i;
-        out.myInvDmc0[i]  = myInvDmc0_i;
-        qmyInvDmc0Acc    += qi * myInvDmc0_i;
+        d.myInvDmDg[i]  = gainRatio * DgInit.Dg[i];
+        d.qmyInvDmDg[i] = -qi * d.myInvDmDg[i];
+        d.myInvDmc0[i]  = gainRatio * thetaNominalInit[i];
+        d.qmyInvDmc0   -= qi * d.myInvDmc0[i];
     }
+    return d;
+}
 
-    out.qmyInvDmc0 = -qmyInvDmc0Acc;
+/* Rounds the double values into the StripCoeffs member types (ap_fixed in
+ * FIXED, double otherwise), once, at initialization */
+static StripCoeffs computeStripCoeffs()
+{
+    const StripCoeffsDouble d = stripCoeffsDouble(double(nrmlz::yNormOffset), double(nrmlz::uNormOffset));
+    StripCoeffs out{};
+    for (int i = 0; i < nTheta; i++)
+    {
+        out.myInvDmDg[i]  = d.myInvDmDg[i];
+        out.qmyInvDmDg[i] = d.qmyInvDmDg[i];
+        out.myInvDmc0[i]  = d.myInvDmc0[i];
+    }
+    out.qmyInvDmc0 = d.qmyInvDmc0;
     return out;
 }
 
 static const StripCoeffs stripCoeffs = computeStripCoeffs();
 
 #ifdef FIXED
-/* The strip coefficients are rounded into per-system types (system file):
- * check that none saturates. The pendulum's myInvDmDg type, sized for the
- * +-20 % zonotope, held 2^-8 while the +-50 % one needs 0.0128: the
- * fixed-point strip was off by a factor 3.3 in its theta3 entry and cut
- * theta* out. Same formulas as computeStripCoeffs (all compile-time). */
-struct StripCoeffBounds { double dg, qdg, c0, qc0; bool qdgNeg; };
+/*
+ * The strip coefficients are rounded into per-system types (system file):
+ * check at compile time that none saturates. The pendulum's myInvDmDg type,
+ * sized for the +-20 % zonotope, held 2^-8 while the +-50 % one needs
+ * 0.0128: the fixed-point strip was off by a factor 3.3 in its theta3 entry
+ * and cut theta* out.
+ * Smallest and largest signed value of each coefficient, from the same
+ * formula (stripCoeffsDouble) with the exact offsets. Each check below
+ * writes its type's range by hand: ap_ufixed<W,I> holds [0, 2^I) (every
+ * system's strip_coeff_type, strip_q_coeff_type, strip_q_coeff_c0_type),
+ * ap_fixed<W,I> holds [-2^(I-1), 2^(I-1)) (strip_coeff_c0_type).
+ */
+struct StripCoeffBounds { double dgMin, dgMax, qdgMin, qdgMax, c0Min, c0Max, qc0; };
 constexpr StripCoeffBounds stripCoeffBounds()
 {
-    StripCoeffBounds b{0.0, 0.0, 0.0, 0.0, false};
-    double qc0 = 0.0;
-    for (int i = 0; i < nTheta; i++)
+    const StripCoeffsDouble d = stripCoeffsDouble(
+        (nrmlz::yNormMinPhys*YMAXPHYS - nrmlz::yNormMaxPhys*YMINPHYS) / (YMAXPHYS - YMINPHYS),
+        (nrmlz::uNormMinPhys*UMAXPHYS - nrmlz::uNormMaxPhys*UMINPHYS) / (UMAXPHYS - UMINPHYS));
+    StripCoeffBounds b{d.myInvDmDg[0], d.myInvDmDg[0], d.qmyInvDmDg[0], d.qmyInvDmDg[0],
+                       d.myInvDmc0[0], d.myInvDmc0[0], d.qmyInvDmc0};
+    for (int i = 1; i < nTheta; i++)
     {
-        const bool isY = (i < na);
-        const double r = isY ? 1.0 : nrmlz::yNormGain / nrmlz::uNormGain;
-        const double q = isY
-            ? (nrmlz::yNormMinPhys*YMAXPHYS - nrmlz::yNormMaxPhys*YMINPHYS) / (YMAXPHYS - YMINPHYS)
-            : (nrmlz::uNormMinPhys*UMAXPHYS - nrmlz::uNormMaxPhys*UMINPHYS) / (UMAXPHYS - UMINPHYS);
-        const double dg = r * DgInit.Dg[i], c0 = r * thetaNominalInit[i];
-        const double c0a = c0 < 0 ? -c0 : c0, qdg = -q * dg;
-        if (dg > b.dg) b.dg = dg;
-        if (qdg < 0) b.qdgNeg = true;
-        if ((qdg < 0 ? -qdg : qdg) > b.qdg) b.qdg = (qdg < 0 ? -qdg : qdg);
-        if (c0a > b.c0) b.c0 = c0a;
-        qc0 += q * c0;
+        if (d.myInvDmDg[i]  < b.dgMin)  b.dgMin  = d.myInvDmDg[i];
+        if (d.myInvDmDg[i]  > b.dgMax)  b.dgMax  = d.myInvDmDg[i];
+        if (d.qmyInvDmDg[i] < b.qdgMin) b.qdgMin = d.qmyInvDmDg[i];
+        if (d.qmyInvDmDg[i] > b.qdgMax) b.qdgMax = d.qmyInvDmDg[i];
+        if (d.myInvDmc0[i]  < b.c0Min)  b.c0Min  = d.myInvDmc0[i];
+        if (d.myInvDmc0[i]  > b.c0Max)  b.c0Max  = d.myInvDmc0[i];
     }
-    b.qc0 = -qc0;
     return b;
 }
-static_assert(stripCoeffBounds().dg < pow2(strip_coeff_type::iwidth),
+static_assert(stripCoeffBounds().dgMin >= 0.0 && stripCoeffBounds().dgMax < pow2(strip_coeff_type::iwidth),
     "myInvDmDg does not fit strip_coeff_type (system file).");
-static_assert(stripCoeffBounds().qdg < pow2(strip_q_coeff_type::iwidth) && !stripCoeffBounds().qdgNeg,
+static_assert(stripCoeffBounds().qdgMin >= 0.0 && stripCoeffBounds().qdgMax < pow2(strip_q_coeff_type::iwidth),
     "qmyInvDmDg does not fit strip_q_coeff_type (system file).");
-static_assert(stripCoeffBounds().c0 < pow2(strip_coeff_c0_type::iwidth - 1),
+static_assert(stripCoeffBounds().c0Min >= -pow2(strip_coeff_c0_type::iwidth - 1) && stripCoeffBounds().c0Max < pow2(strip_coeff_c0_type::iwidth - 1),
     "myInvDmc0 does not fit strip_coeff_c0_type (system file).");
 static_assert(stripCoeffBounds().qc0 >= 0.0 && stripCoeffBounds().qc0 < pow2(strip_q_coeff_c0_type::iwidth),
     "qmyInvDmc0 does not fit strip_q_coeff_c0_type (system file).");
+#endif
+
+/* Smallest |gproj| the PL update divides by (boundStripZonotopeIntersection.cpp):
+ * 1/|gproj| must fit proj_inv_type. A saturated reciprocal would shrink the
+ * new zonotope by more than the strip allows and could cut theta* out, so
+ * such a strip is not used (it is nearly orthogonal to every generator and
+ * carries little information). 0 in floating point: nothing changes there. */
+#ifdef FIXED
+constexpr double PROJ_MIN = 1.0 / pow2(proj_inv_type::iwidth - 1);
+#else
+constexpr double PROJ_MIN = 0.0;
 #endif
 
 /* Choose appropriate coefficients based on the operation modes.

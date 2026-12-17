@@ -141,19 +141,17 @@ typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> norm_input_type;
  */
 typedef ap_fixed<25,1,AP_RND_CONV,AP_SAT> norm_noise_type;          // eps*2^s: 0.0100 .. 0.33
 typedef ap_fixed<25,1,AP_RND_CONV,AP_SAT> phi_type;                 // |phi*2^s| < 1 (STRIP_LOG2_SCALE)
-typedef ap_fixed<25,3,AP_RND_CONV,AP_SAT> strip_center_type;        // |sc*2^s| <= |eps| + sum|phi| < nUnc + 1 = 4 for nUnc <= 3
-/* Unscaled strip terms (controller.cpp): (sample - offset) holds every
- * normalized sample exactly (16 fractional bits, |.| <= 3); the strip-centre
- * accumulator holds each product (sample - offset)*myInvDmc0 exactly, so the
- * cancellation y(k) - sum phi_i c0_i loses nothing before the one rounding
- * into strip_center_type. */
-typedef ap_fixed<WORD_LENGTH+1,3,AP_RND_CONV,AP_SAT> strip_sample_type;
-typedef ap_fixed<48,8,AP_RND_CONV,AP_SAT> strip_acc_type;
+/* Strip centre (controller.cpp): (y(k) - yNormOffset) - sum_i (sample_i -
+ * offset_i)*myInvDmc0[i], times 2^s. A small difference of O(1) terms
+ * (y(k) - 2y(k-1) + ... for the pendulum), so it is held exactly (every
+ * normalized sample has 16 fractional bits, every myInvDmc0 at most 22) and
+ * rounded only once, in sc +- eps (output_strip_offset_type). */
+typedef ap_fixed<48,8,AP_RND_CONV,AP_SAT> strip_center_type;
 
 /* Passive learning (strip intersection, zonotope volume) */
 typedef ap_fixed<26,4,AP_RND_CONV,AP_SAT> output_strip_offset_type;   // sc +- eps
 typedef ap_fixed<28,5,AP_RND_CONV,AP_SAT> proj_type;                  // phi'c, phi'g_j (|c| <= 4, |g| <= 2)
-typedef ap_fixed<36,12,AP_RND_CONV,AP_SAT> proj_inv_type;             // 1/max|gproj| in [0.2, 2048): PROJ_MIN below
+typedef ap_fixed<36,12,AP_RND_CONV,AP_SAT> proj_inv_type;             // 1/max|gproj| in [0.2, 2048): PROJ_MIN (setup.h)
 typedef ap_fixed<29,6,AP_RND_CONV,AP_SAT> support_strip_offset_type;  // sum_j |gproj_j| +- cproj
 typedef ap_fixed<29,6,AP_RND_CONV,AP_SAT> tight_strip_center_type;    // (offset0 -+ offset1)/2
 typedef ap_ufixed<WORD_LENGTH,3+1,AP_RND_CONV,AP_SAT> vol_type; // with normalization, it surely is smaller than 2^nTheta (max possible initial zonotope volume)
@@ -239,8 +237,6 @@ typedef double       dig2ctrl_type;
 typedef double       ctrl2dig_type;
 typedef double       ctrl2dig_offset_type;
 typedef double       phi_type;
-typedef double       strip_sample_type;
-typedef double       strip_acc_type;
 typedef double       strip_center_type;
 typedef double       output_type;
 typedef double       input_type;
@@ -303,14 +299,4 @@ typedef theta_type zono_type;   /* the system file sizes theta_type for the phys
 typedef support_strip_offset_type tight_strip_offset_type; // conservative, intersection of output and support strip
 typedef tight_strip_center_type tight_strip_radius_type; // they are sum/diff of same things
 
-/* Smallest |gproj| the PL update divides by (boundStripZonotopeIntersection.cpp):
- * 1/|gproj| must fit proj_inv_type. A saturated reciprocal would shrink the
- * new zonotope by more than the strip allows and could cut theta* out, so
- * such a strip is not used (it is nearly orthogonal to every generator and
- * carries little information). 0 in floating point: nothing changes there. */
-#ifdef FIXED
-constexpr double PROJ_MIN = 1.0 / double(1LL << (proj_inv_type::iwidth - 1));
-#else
-constexpr double PROJ_MIN = 0.0;
-#endif
 typedef norm_output_type  err_type;      // Tracking error  e(k) = y(k) - y_ref

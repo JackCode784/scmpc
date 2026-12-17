@@ -336,61 +336,34 @@ digital_input_type controller(const digital_output_type yCurrDig,
      *   sc  = 2^s ((yCurrNorm - yNormOffset) - sum_i x_i * myInvDmc0[i])
      *   phi_i = 2^s * x_i * myInvDmDg[i]
      * sc is a small difference of O(1) terms (y(k) - 2y(k-1) + ... for the
-     * pendulum), so it is accumulated exactly (strip_acc_type) and rounded
-     * once; the multiply by 2^s (nrmlz::stripScale) is a shift.
+     * pendulum). x_i and each product are exact (an ap_fixed difference or
+     * product has the full width of its operands; x is held in one such
+     * local) and strip_center_type holds the sum exactly, so sc is rounded
+     * only once, in sc +- eps. The multiply by 2^s (nrmlz::stripScale) is a
+     * shift.
      */
-    strip_sample_type x[nTheta];
-    #ifdef PRAGMAS
-    #pragma HLS ARRAY_PARTITION variable=x complete dim=1
-    #endif
+    stripCenter = yCurrNorm - nrmlz::yNormOffset;
     for(int i = 0; i < na; i++)
     {
         #ifdef PRAGMAS
-        /* na<=3 independent elements: cheap to unroll outright, and
-         * unrolling (unlike PIPELINE) makes no promise about how many
-         * cycles the result takes, so it carries none of the II-Violation
-         * risk documented in volumeZonotope.cpp / boundStripZonotope-
-         * IntersectionNew - the scheduler is simply left free to place
-         * this subtract in as many cycles as the target clock needs. */
+        /* na <= 3 terms: unrolled, a short chain of exact subtractions
+         * with no PIPELINE/II target to miss */
         #pragma HLS UNROLL
         #endif
-        x[i] = yHistCtrl[i] - nrmlz::yNormOffset;
+        const auto x = yHistCtrl[i] - nrmlz::yNormOffset;
+        stripCenter -= x * stripCoeffs.myInvDmc0[i];
+        phi[i] = (x * stripCoeffs.myInvDmDg[i]) * nrmlz::stripScale;
     }
     for(int i = 0; i < nb; i++)
     {
         #ifdef PRAGMAS
         #pragma HLS UNROLL
         #endif
-        x[i+na] = uHistCtrl[i+nd-1] - nrmlz::uNormOffset;
+        const auto x = uHistCtrl[i+nd-1] - nrmlz::uNormOffset;
+        stripCenter -= x * stripCoeffs.myInvDmc0[i+na];
+        phi[i+na] = (x * stripCoeffs.myInvDmDg[i+na]) * nrmlz::stripScale;
     }
-
-    strip_acc_type scAcc = yCurrNorm - nrmlz::yNormOffset;
-    for(int i = 0; i < nTheta; i++)
-    {
-        #ifdef PRAGMAS
-        /*
-         * This IS a genuine reduction (scAcc accumulates across i),
-         * unlike the elementwise loops above - but nTheta<=6 and the body
-         * is a plain multiply+subtract (no division, unlike the matDet/
-         * zonotopeVolume/boundStripZonotopeIntersectionNew loops fixed
-         * elsewhere in this pass), so unrolling it into a short static
-         * dependency chain is safe: there is no PIPELINE/II promise being
-         * made here for HLS to fail to keep.
-         */
-        #pragma HLS UNROLL
-        #endif
-        scAcc -= x[i] * stripCoeffs.myInvDmc0[i];
-    }
-    stripCenter = scAcc * nrmlz::stripScale;
-
-    /* Conclude phi computation */
-    for(int i = 0; i < nTheta; i++)
-    {
-        #ifdef PRAGMAS
-        #pragma HLS UNROLL
-        #endif
-        phi[i] = (x[i] * stripCoeffs.myInvDmDg[i]) * nrmlz::stripScale;
-    }
+    stripCenter = stripCenter * nrmlz::stripScale;
 
     #else /* Unnormalized case */
     /* The strip uses original, unnormalized I/O samples */

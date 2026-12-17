@@ -244,7 +244,7 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
             }
 
             /* A smaller volume zonotope exists */
-            /* PROJ_MIN (types.h): 1/maxGproj must fit proj_inv_type; 0 in float */
+            /* PROJ_MIN (setup.h): 1/maxGproj must fit proj_inv_type; 0 in float */
             changed = (tsr < maxGproj && maxGproj >= PROJ_MIN) ? 1 : 0;
 
             if(changed)
@@ -299,7 +299,7 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                 */
                 #endif
 
-                if(gproj[genId] != 0 && (gproj[genId] < 0 ? proj_type(-gproj[genId]) : gproj[genId]) >= PROJ_MIN)   /* PROJ_MIN: types.h */
+                if(gproj[genId] != 0 && (gproj[genId] < 0 ? proj_type(-gproj[genId]) : gproj[genId]) >= PROJ_MIN)   /* PROJ_MIN: setup.h */
                 {
                     proj_inv_type gprojinv = proj_inv_type(1) / gproj[genId];   /* not 1 / gproj: see the fast path */
                     for(int i = 0; i < nUnc; i++)
