@@ -350,18 +350,16 @@ digital_input_type controller(const digital_output_type yCurrDig,
          * with no PIPELINE/II target to miss */
         #pragma HLS UNROLL
         #endif
-        const auto x = yHistCtrl[i] - nrmlz::yNormOffset;
-        stripCenter -= x * stripCoeffs.myInvDmc0[i];
-        phi[i] = (x * stripCoeffs.myInvDmDg[i]) * nrmlz::stripScale;
+        stripCenter -= (yHistCtrl[i] - nrmlz::yNormOffset) * stripCoeffs.myInvDmc0[i];
+        phi[i] = ((yHistCtrl[i] - nrmlz::yNormOffset) * stripCoeffs.myInvDmDg[i]) * nrmlz::stripScale;
     }
     for(int i = 0; i < nb; i++)
     {
         #ifdef PRAGMAS
         #pragma HLS UNROLL
         #endif
-        const auto x = uHistCtrl[i+nd-1] - nrmlz::uNormOffset;
-        stripCenter -= x * stripCoeffs.myInvDmc0[i+na];
-        phi[i+na] = (x * stripCoeffs.myInvDmDg[i+na]) * nrmlz::stripScale;
+        stripCenter -= (uHistCtrl[i+nd-1] - nrmlz::uNormOffset) * stripCoeffs.myInvDmc0[i+na];
+        phi[i+na] = ((uHistCtrl[i+nd-1] - nrmlz::uNormOffset) * stripCoeffs.myInvDmDg[i+na]) * nrmlz::stripScale;
     }
     stripCenter = stripCenter * nrmlz::stripScale;
 
