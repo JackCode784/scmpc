@@ -151,6 +151,7 @@ typedef ap_fixed<25,1-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> phi_type;            
 typedef ap_fixed<48,8,AP_RND_CONV,AP_SAT> strip_center_type;
 typedef ap_fixed<26,4-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> output_strip_offset_type;   // sc +- eps
 typedef ap_fixed<28,5-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> proj_type;                  // phi'c, phi'g_j (|c| <= 4, |g| <= 2)
+typedef ap_fixed<36,12+STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> proj_inv_type;  // 1/max|gproj|: PROJ_MIN (setup.h)
 typedef ap_fixed<29,6-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> support_strip_offset_type;  // sum_j |gproj_j| +- cproj
 typedef ap_fixed<29,6-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> tight_strip_center_type;    // (offset0 -+ offset1)/2
 typedef ap_ufixed<WORD_LENGTH,3+1,AP_RND_CONV,AP_SAT> vol_type; // with normalization, it surely is smaller than 2^nTheta (max possible initial zonotope volume)
@@ -223,6 +224,7 @@ typedef double       support_strip_offset_type;
 typedef double       tight_strip_center_type;
 typedef double       tight_strip_radius_type;
 typedef double       vol_type;
+typedef double       proj_inv_type;
 typedef double       det_type;
 typedef double       elim_type;
 typedef double       householder_type;
