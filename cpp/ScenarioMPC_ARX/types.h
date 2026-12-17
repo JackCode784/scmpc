@@ -124,38 +124,36 @@ typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> norm_output_type;
 typedef ap_fixed<WORD_LENGTH,2,AP_RND_CONV,AP_SAT> norm_input_type;
 /*
  * Passive-learning strip (controller.cpp, boundStripZonotopeIntersection.cpp).
- * Sized from the strip's scaled form (setup.h, STRIP_LOG2_SCALE): sc, phi
- * and eps are multiplied by 2^s, chosen per system so that |phi| < 1 by
- * construction. Ranges below are in those scaled units; the measured ones
- * are from 10 runs x 960 steps in float (pendulum ARX and nonlinear plant,
- * buck and buck_loss with the legacy setup, 2026-12-14):
+ * s = STRIP_LOG2_SCALE (system_configs.h): |phi| < 2^-s by construction.
+ * Every strip quantity below scales with phi, so each type has s fewer
+ * integer bits than its range in units of 2^-s needs: the bits stored are
+ * those of the quantity times 2^s in the type with s more integer bits,
+ * whatever the system. Ranges below are in those units (times 2^s); the
+ * measured ones are from 10 runs x 960 steps in float (pendulum ARX and
+ * nonlinear plant, buck and buck_loss with the legacy setup, 2026-12-14),
  * s = 6 (pendulum), 2 (buck), 1 (buck_loss):
  *   |phi| < 1 (bound), |sc| <= 1.07, eps 0.0100 (buck_loss) .. 0.164 (buck),
  *   |gproj| <= 0.38, |cproj| <= 0.53, tight offsets <= 1.2,
- *   1/max|gproj| <= 675 (buck_loss), normalized centre |c| <= 2.8 (buck).
+ *   normalized centre |c| <= 2.8 (buck).
  * The fractional bits resolve the narrowest strip (buck_loss, eps = 0.0100)
  * to about 1e-5 of its width, so the rounding of the update stays far
  * below the residual margin (float: max residual 0.57 eps at theta*).
- * Widths above 18 cost only multipliers in the PL update (nUnc*nGens
- * products once per call), not in the MADS/cost-function datapath.
+ * Widths above 18 cost only multipliers in the PL update, once per call,
+ * not in the MADS/cost-function datapath.
  */
-typedef ap_fixed<25,1,AP_RND_CONV,AP_SAT> norm_noise_type;          // eps*2^s: 0.0100 .. 0.33
-typedef ap_fixed<25,1,AP_RND_CONV,AP_SAT> phi_type;                 // |phi*2^s| < 1 (STRIP_LOG2_SCALE)
-typedef ap_fixed<25,3,AP_RND_CONV,AP_SAT> strip_center_type;        // |sc*2^s| <= |eps| + sum|phi| < nUnc + 1 = 4 for nUnc <= 3
-/* Unscaled strip terms (controller.cpp): (sample - offset) holds every
- * normalized sample exactly (16 fractional bits, |.| <= 3); the strip-centre
- * accumulator holds each product (sample - offset)*myInvDmc0 exactly, so the
- * cancellation y(k) - sum phi_i c0_i loses nothing before the one rounding
- * into strip_center_type. */
-typedef ap_fixed<WORD_LENGTH+1,3,AP_RND_CONV,AP_SAT> strip_sample_type;
-typedef ap_fixed<48,8,AP_RND_CONV,AP_SAT> strip_acc_type;
-
-/* Passive learning (strip intersection, zonotope volume) */
-typedef ap_fixed<26,4,AP_RND_CONV,AP_SAT> output_strip_offset_type;   // sc +- eps
-typedef ap_fixed<28,5,AP_RND_CONV,AP_SAT> proj_type;                  // phi'c, phi'g_j (|c| <= 4, |g| <= 2)
-typedef ap_fixed<36,12,AP_RND_CONV,AP_SAT> proj_inv_type;             // 1/max|gproj| in [0.2, 2048): PROJ_MIN below
-typedef ap_fixed<29,6,AP_RND_CONV,AP_SAT> support_strip_offset_type;  // sum_j |gproj_j| +- cproj
-typedef ap_fixed<29,6,AP_RND_CONV,AP_SAT> tight_strip_center_type;    // (offset0 -+ offset1)/2
+typedef ap_fixed<25,1-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> norm_noise_type;          // eps: 0.0100 .. 0.33
+typedef ap_fixed<25,1-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> phi_type;                 // |phi| < 1 by the choice of s
+/* Strip centre sc = (y(k) - yNormOffset) - sum_i (sample_i - offset_i)*myInvDmc0[i]
+ * (controller.cpp): a small difference of O(1) terms (y(k) - 2y(k-1) + ...
+ * for the pendulum), held exactly (every normalized sample has 16
+ * fractional bits, every myInvDmc0 at most 24) and rounded once, in sc +- eps.
+ * Not scaled by s: its partial sums are O(1). */
+typedef ap_fixed<48,8,AP_RND_CONV,AP_SAT> strip_center_type;
+typedef ap_fixed<26,4-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> output_strip_offset_type;   // sc +- eps
+typedef ap_fixed<28,5-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> proj_type;                  // phi'c, phi'g_j (|c| <= 4, |g| <= 2)
+typedef ap_fixed<36,12+STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> proj_inv_type;  // 1/max|gproj|: PROJ_MIN (setup.h)
+typedef ap_fixed<29,6-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> support_strip_offset_type;  // sum_j |gproj_j| +- cproj
+typedef ap_fixed<29,6-STRIP_LOG2_SCALE,AP_RND_CONV,AP_SAT> tight_strip_center_type;    // (offset0 -+ offset1)/2
 typedef ap_ufixed<WORD_LENGTH,3+1,AP_RND_CONV,AP_SAT> vol_type; // with normalization, it surely is smaller than 2^nTheta (max possible initial zonotope volume)
 typedef ap_fixed<WORD_LENGTH,3+2,AP_RND_CONV,AP_SAT> det_type; // with normalization, it can be proven that det is in [-2^(nTheta-1),2^(nTheta-1)]
 typedef ap_fixed<WORD_LENGTH,9,AP_RND_CONV,AP_SAT> elim_type; // possibly almost-singular matrix, factor variable, pivotAbs in matDet
@@ -226,9 +224,9 @@ typedef double       support_strip_offset_type;
 typedef double       tight_strip_center_type;
 typedef double       tight_strip_radius_type;
 typedef double       vol_type;
+typedef double       proj_inv_type;
 typedef double       det_type;
 typedef double       elim_type;
-typedef double       proj_inv_type;
 typedef double       householder_type;
 typedef double       cost_type;
 typedef double       rand_type;
@@ -239,8 +237,6 @@ typedef double       dig2ctrl_type;
 typedef double       ctrl2dig_type;
 typedef double       ctrl2dig_offset_type;
 typedef double       phi_type;
-typedef double       strip_sample_type;
-typedef double       strip_acc_type;
 typedef double       strip_center_type;
 typedef double       output_type;
 typedef double       input_type;
@@ -303,14 +299,54 @@ typedef theta_type zono_type;   /* the system file sizes theta_type for the phys
 typedef support_strip_offset_type tight_strip_offset_type; // conservative, intersection of output and support strip
 typedef tight_strip_center_type tight_strip_radius_type; // they are sum/diff of same things
 
-/* Smallest |gproj| the PL update divides by (boundStripZonotopeIntersection.cpp):
- * 1/|gproj| must fit proj_inv_type. A saturated reciprocal would shrink the
- * new zonotope by more than the strip allows and could cut theta* out, so
- * such a strip is not used (it is nearly orthogonal to every generator and
- * carries little information). 0 in floating point: nothing changes there. */
+/*
+ * Ratios of the PL update (boundStripZonotopeIntersection.cpp), s the
+ * generator of largest |p_j| (p = phi'G):
+ *   r_c = (tsc - cproj)/p_s,  r_s = tsr/p_s,  r_j = p_j/p_s  (j != s).
+ * Bounds: |r_j| <= 1 (s maximizes |p_j|); |r_s| < 1 (the update runs only
+ * if tsr < |p_s|); |r_c| <= nGens (tsc lies in the support strip, whose
+ * half-width is sum_j |p_j| <= nGens |p_s|). Dimensionless, so the same in
+ * every system and mode. 25 bits: one operand of a DSP48E1 (25 x 18), so
+ * ratio * zono_type takes 2 DSPs. Integer bits: the smallest I (sign bit
+ * included) with 2^(I-1) > nGens.
+ */
+constexpr int ratioIwidth()
+{
+    int I = 1;
+    while (pow2(I - 1) <= double(nGens)) I++;
+    return I;
+}
 #ifdef FIXED
-constexpr double PROJ_MIN = 1.0 / double(1LL << (proj_inv_type::iwidth - 1));
+typedef ap_fixed<25, ratioIwidth(), AP_RND_CONV, AP_SAT> ratio_type;
 #else
-constexpr double PROJ_MIN = 0.0;
+typedef double ratio_type;
 #endif
+
+/*
+ * fitsType<T>(v): v is inside T's range, so assigning it does not saturate
+ * (setup.h's static_asserts on the strip constants). Always true for double.
+ * ap_fixed<W,I> holds [-2^(I-1), 2^(I-1)), ap_ufixed<W,I> holds [0, 2^I).
+ */
+template<class T> struct TypeRange
+{
+    static constexpr bool bounded = false;
+    static constexpr double lo = 0.0, hi = 0.0;
+};
+#ifdef FIXED
+template<int W, int I, ap_q_mode Q, ap_o_mode O, int N> struct TypeRange<ap_fixed<W, I, Q, O, N>>
+{
+    static constexpr bool bounded = true;
+    static constexpr double lo = -pow2(I - 1), hi = pow2(I - 1);
+};
+template<int W, int I, ap_q_mode Q, ap_o_mode O, int N> struct TypeRange<ap_ufixed<W, I, Q, O, N>>
+{
+    static constexpr bool bounded = true;
+    static constexpr double lo = 0.0, hi = pow2(I);
+};
+#endif
+template<class T> constexpr bool fitsType(double v)
+{
+    return !TypeRange<T>::bounded || (v >= TypeRange<T>::lo && v < TypeRange<T>::hi);
+}
+
 typedef norm_output_type  err_type;      // Tracking error  e(k) = y(k) - y_ref
