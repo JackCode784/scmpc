@@ -934,16 +934,6 @@ static_assert(stripCoeffBounds().qc0 >= 0.0 && stripCoeffBounds().qc0 < pow2(str
     "qmyInvDmc0 does not fit strip_q_coeff_c0_type (system file).");
 #endif
 
-/* Smallest |gproj| the PL update divides by (boundStripZonotopeIntersection.cpp):
- * 1/|gproj| must fit proj_inv_type. A saturated reciprocal would shrink the
- * new zonotope by more than the strip allows and could cut theta* out, so
- * such a strip is not used (it is nearly orthogonal to every generator and
- * carries little information). 0 in floating point: nothing changes there. */
-#ifdef FIXED
-constexpr double PROJ_MIN = 1.0 / pow2(proj_inv_type::iwidth - 1);
-#else
-constexpr double PROJ_MIN = 0.0;
-#endif
 
 /* Choose appropriate coefficients based on the operation modes.
     These serve as coefficients and offsets for computing

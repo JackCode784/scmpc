@@ -243,24 +243,41 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                 }
             }
 
-            /* A smaller volume zonotope exists */
-            /* PROJ_MIN (setup.h): 1/maxGproj must fit proj_inv_type; 0 in float */
-            changed = (tsr < maxGproj && maxGproj >= PROJ_MIN) ? 1 : 0;
+            /* A smaller volume zonotope exists (then maxGproj > tsr >= 0:
+             * the strip is not empty, so the divisions below are safe) */
+            changed = (tsr < maxGproj) ? 1 : 0;
 
             if(changed)
             {
-                /* proj_inv_type(1), not 1: an ap_fixed quotient keeps the
-                 * DIVIDEND's fractional bits, so int 1 / gproj is an integer
-                 * (and wrapped: 1/0.0123 gave 17, not 81) */
-                proj_inv_type invMaxGproj = proj_inv_type(1) / gproj[genId];
-                // bestVol *= vol_type(tsr / maxGproj); // unused, useless for zonotope update
+                /*
+                 * Ratios (ratio_type, types.h), s = genId, p_s = gproj[s]:
+                 *   rc = (tsc - cproj)/p_s,  r[s] = tsr/p_s,  r[j] = p_j/p_s.
+                 * Bounded whatever p_s is, so each is one division straight
+                 * into the 25-bit ratio_type, and every product below is
+                 * 25 x 32 bits. The dividends have 23 fractional bits, which
+                 * the quotient keeps (an int dividend, as in 1 / gproj,
+                 * gave an integer).
+                 */
+                const ratio_type rc = (tsc - cproj) / gproj[genId];
+                ratio_type r[nGens];
+                #ifdef PRAGMAS
+                #pragma HLS ARRAY_PARTITION variable=r complete dim=1
+                #endif
+                for(int j = 0; j < nGens; j++)
+                {
+                    #ifdef PRAGMAS
+                    #pragma HLS UNROLL
+                    #endif
+                    r[j] = (j == genId) ? ratio_type(tsr / gproj[genId]) : ratio_type(gproj[j] / gproj[genId]);
+                }
 
                 for(int i = 0; i < nUnc; i++)
                 {
                     #ifdef PRAGMAS
                     #pragma HLS UNROLL
                     #endif
-                    newCenter[i] = oldCenter[i] + (tsc - cproj) * invMaxGproj * oldGens[i][genId];
+                    /* c' = c + rc g_s;  g'_s = r_s g_s;  g'_j = g_j - r_j g_s */
+                    newCenter[i] = oldCenter[i] + rc * oldGens[i][genId];
 
                     for(int j = 0; j < nGens; j++) 
                     {                    
@@ -268,8 +285,8 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                         #pragma HLS UNROLL
                         #endif
                         newGens[i][j] = (j == genId) ? 
-                                        zono_type((tsr * invMaxGproj) * oldGens[i][j]) :
-                                        zono_type(oldGens[i][j] - ((gproj[j] * invMaxGproj) * oldGens[i][genId]));
+                                        zono_type(r[j] * oldGens[i][j]) :
+                                        zono_type(oldGens[i][j] - r[j] * oldGens[i][genId]);
                     }
                 }
             }
@@ -287,7 +304,7 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                 * chain that produced the II Violation reported from CTRL_MODE_PL
                 * synthesis (see matDet's and zonotopeVolume's comments in
                 * volumeZonotope.cpp). This loop body computes a division
-                * (gprojinv below) and, when gproj[genId] != 0, calls
+                * (the ratios below) and, when gproj[genId] != 0, calls
                 * zonotopeVolume() - itself now honestly multi-cycle - up to
                 * nGens times. A bare PIPELINE here (target II=1) cannot be met
                 * by a body containing a division and a many-cycle function
@@ -299,9 +316,18 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                 */
                 #endif
 
-                if(gproj[genId] != 0 && (gproj[genId] < 0 ? proj_type(-gproj[genId]) : gproj[genId]) >= PROJ_MIN)   /* PROJ_MIN: setup.h */
+                if(gproj[genId] != 0)
                 {
-                    proj_inv_type gprojinv = proj_inv_type(1) / gproj[genId];   /* not 1 / gproj: see the fast path */
+                    /* ratios as in the fast path */
+                    const ratio_type rc = (tsc - cproj) / gproj[genId];
+                    ratio_type r[nGens];
+                    for(int j = 0; j < nGens; j++)
+                    {
+                        #ifdef PRAGMAS
+                        #pragma HLS UNROLL
+                        #endif
+                        r[j] = (j == genId) ? ratio_type(tsr / gproj[genId]) : ratio_type(gproj[j] / gproj[genId]);
+                    }
                     for(int i = 0; i < nUnc; i++)
                     {
                         #ifdef PRAGMAS
@@ -313,8 +339,8 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                             #pragma HLS UNROLL
                             #endif
                             tmpGens[i][j] = (j == genId) ? 
-                                            zono_type((tsr * gprojinv) * oldGens[i][j]) :
-                                            zono_type(oldGens[i][j] - ((gproj[j] * gprojinv) * oldGens[i][genId]));
+                                            zono_type(r[j] * oldGens[i][j]) :
+                                            zono_type(oldGens[i][j] - r[j] * oldGens[i][genId]);
                         }
                     }
                     vol_type tmpVol = zonotopeVolume(tmpGens);
@@ -329,7 +355,7 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                             #ifdef PRAGMAS
                             #pragma HLS UNROLL
                             #endif
-                            newCenter[i] = oldCenter[i] + (tsc - cproj) * gprojinv * oldGens[i][genId];
+                            newCenter[i] = oldCenter[i] + rc * oldGens[i][genId];
 
                             for(int j = 0; j < nGens; j++) 
                             {

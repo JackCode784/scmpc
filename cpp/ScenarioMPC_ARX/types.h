@@ -151,7 +151,6 @@ typedef ap_fixed<48,8,AP_RND_CONV,AP_SAT> strip_center_type;
 /* Passive learning (strip intersection, zonotope volume) */
 typedef ap_fixed<26,4,AP_RND_CONV,AP_SAT> output_strip_offset_type;   // sc +- eps
 typedef ap_fixed<28,5,AP_RND_CONV,AP_SAT> proj_type;                  // phi'c, phi'g_j (|c| <= 4, |g| <= 2)
-typedef ap_fixed<36,12,AP_RND_CONV,AP_SAT> proj_inv_type;             // 1/max|gproj| in [0.2, 2048): PROJ_MIN (setup.h)
 typedef ap_fixed<29,6,AP_RND_CONV,AP_SAT> support_strip_offset_type;  // sum_j |gproj_j| +- cproj
 typedef ap_fixed<29,6,AP_RND_CONV,AP_SAT> tight_strip_center_type;    // (offset0 -+ offset1)/2
 typedef ap_ufixed<WORD_LENGTH,3+1,AP_RND_CONV,AP_SAT> vol_type; // with normalization, it surely is smaller than 2^nTheta (max possible initial zonotope volume)
@@ -226,7 +225,6 @@ typedef double       tight_strip_radius_type;
 typedef double       vol_type;
 typedef double       det_type;
 typedef double       elim_type;
-typedef double       proj_inv_type;
 typedef double       householder_type;
 typedef double       cost_type;
 typedef double       rand_type;
@@ -294,6 +292,29 @@ typedef theta_type arx_coeff_type;
 #ifdef FIXED
 typedef theta_type zono_type;   /* the system file sizes theta_type for the physical zonotope */
 #endif
+#endif
+
+/*
+ * Ratios of the PL update (boundStripZonotopeIntersection.cpp), s the
+ * generator of largest |p_j| (p = phi'G):
+ *   r_c = (tsc - cproj)/p_s,  r_s = tsr/p_s,  r_j = p_j/p_s  (j != s).
+ * |r_j| <= 1 (s maximizes |p_j|); |r_s| < 1 (the update runs only if
+ * tsr < |p_s|); |r_c| <= nGens (tsc lies in the support strip, whose
+ * half-width is sum_j |p_j| <= nGens |p_s|). Dimensionless: the same in
+ * every system. 25 bits: one operand of a DSP48E1 (25 x 18), so
+ * ratio * zono_type takes 2 DSPs. Integer bits: the smallest I (sign bit
+ * included) with 2^(I-1) > nGens, computed at compile time.
+ */
+constexpr int ratioIntBits()
+{
+    int I = 1;
+    while ((1 << (I - 1)) <= nGens) I++;
+    return I;
+}
+#ifdef FIXED
+typedef ap_fixed<25, ratioIntBits(), AP_RND_CONV, AP_SAT> ratio_type;
+#else
+typedef double ratio_type;
 #endif
 
 typedef support_strip_offset_type tight_strip_offset_type; // conservative, intersection of output and support strip
