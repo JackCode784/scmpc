@@ -134,9 +134,9 @@ typedef ap_fixed<25,3,AP_RND_CONV,AP_SAT> strip_coeff_c0_type;     // myInvDmc0:
 typedef ap_ufixed<21,0,AP_RND_CONV,AP_SAT> strip_q_coeff_c0_type;  // qmyInvDmc0 (0 here)
 /*
  * The passive-learning types in types.h (phi_type, proj_type, ...) serve
- * every system: their integer bits shrink by STRIP_LOG2_SCALE (6 here,
- * computed from Z0 in system_configs.h), so the pendulum's regressor
- * (|phi| <= 0.0128) uses all their bits, as the buck converters' does.
+ * every system: setup.h scales the strip by 2^STRIP_LOG2_SCALE (6 here,
+ * computed from Z0), which brings the pendulum's regressor (|phi| <= 0.0128
+ * unscaled) to the same range as the buck converters'.
  */
 #ifndef CONVERSIONS_MODE
 /* Normalization gains 2/(YMAXPHYS-YMINPHYS) and (UMAXPHYS-UMINPHYS)/2

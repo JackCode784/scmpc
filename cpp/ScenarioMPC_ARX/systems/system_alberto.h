@@ -68,6 +68,7 @@ typedef ap_ufixed<32,  9, AP_RND_CONV, AP_SAT>  cost_type;
    typedef ap_fixed<WORD_LENGTH,5,AP_RND_CONV,AP_SAT> theta_type;
    typedef ap_fixed<WORD_LENGTH,5> output_strip_offset_type;
    typedef ap_fixed<WORD_LENGTH,9,AP_RND_CONV,AP_SAT> proj_type;
+   typedef ap_fixed<WORD_LENGTH,9,AP_RND_CONV,AP_SAT> proj_inv_type;
    typedef ap_fixed<WORD_LENGTH,9,AP_RND_CONV,AP_SAT> support_strip_offset_type;
    typedef ap_fixed<WORD_LENGTH,9> tight_strip_center_type;
    typedef ap_ufixed<WORD_LENGTH,9> vol_type;

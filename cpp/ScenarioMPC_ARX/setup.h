@@ -286,6 +286,89 @@
   #error "Unrecognized CTRL_MODE!"
 #endif
 
+/* General utility function for comuting powers of two */
+constexpr double pow2(int e) { return e >= 0 ? double(1LL << e) : 1.0 / double(1LL << -e); }
+
+/* ======================================================================
+   UNCERTAIN PARAMETERS - the zonotope's own dimension nUnc <= nTheta
+   ======================================================================
+   A parameter whose row of generatorsInit is entirely zero is known
+   exactly (theta_i = thetaNominalInit[i] for every point of the
+   zonotope). The zonotope, the scenarios and the PL/AL strip update live
+   only in the space of the nUnc UNCERTAIN parameters; certain ones are
+   re-inserted as known constants wherever the full nTheta-vector is
+   needed (computeArxCoeffs for predictions; the PL strip's known part).
+
+   Why not simply keep a zero row in an nTheta-dimensional zonotope: its
+   volume is then 0 for every candidate in boundStripZonotopeIntersection-
+   New's minimum-volume selection, so "tmpVol < bestVol" is never true
+   and PL learning silently stops (measured: PL output identical to
+   SCMPC's). In the nUnc-dimensional space the volume is positive and
+   meaningful, and generateScenarios/strip update/volume work on nUnc
+   rows instead of nTheta.
+
+   Detected at compile time from generatorsInit (C++14 constexpr):
+     nUnc                   number of uncertain parameters
+     UNC_MAP.full[k]        full index i of the k-th uncertain parameter
+     UNC_MAP.red[i]         reduced index k of parameter i, or -1 if certain
+   Both tables are compile-time constants: indexed with loop variables of
+   fully unrolled loops they fold away completely in hardware.
+   ====================================================================== */
+
+struct UncertainMap
+{
+    int n;              /* number of uncertain parameters                */
+    int full[nTheta];   /* [k] -> full index, valid for k < n            */
+    int red [nTheta];   /* [i] -> reduced index, or -1 if i is certain   */
+};
+
+/* Interval Hull diagonal matrix becomes only the diagonal vector */
+struct IntervalHull { double Dg[nTheta]; };
+
+constexpr UncertainMap makeUncertainMap()
+{
+    UncertainMap m{};
+    for (int i = 0; i < nTheta; i++)
+    {
+        bool uncertain = false;
+        for (int j = 0; j < nGens; j++)
+            if (generatorsInit[i][j] != 0.0) uncertain = true;
+        m.red[i] = uncertain ? m.n : -1;
+        if (uncertain) m.full[m.n++] = i;
+    }
+    return m;
+}
+
+constexpr IntervalHull computeIntervalHull()
+{
+    IntervalHull ih = {};
+
+    for (int i = 0; i < nTheta; i++)
+    {
+        double Dg = 0.0;
+        for (int j = 0; j < nGens; j++)
+        {
+            const double g = generatorsInit[i][j];
+            Dg += (g < 0.0) ? -g : g;
+        }
+        ih.Dg[i] = Dg;
+    }
+
+    return ih;
+}
+
+constexpr UncertainMap UNC_MAP = makeUncertainMap();
+constexpr int nUnc = UNC_MAP.n;
+constexpr IntervalHull DgInit = computeIntervalHull();
+
+static_assert(nUnc >= 1,
+    "Every row of generatorsInit is zero: the model is fully known, so there "
+    "is no uncertainty for the zonotope/scenario machinery to represent.");
+static_assert(nGens >= nUnc,
+    "Fewer generators than uncertain parameters: the zonotope is flat (zero "
+    "volume) in the uncertain space, which disables PL/AL's volume-based update.");
+
+
 /* ======================================================================
    CONTROLLER STATE
    ======================================================================
@@ -571,8 +654,25 @@ constexpr double EPS_UNNORM = SENSOR_NOISE
 
 namespace nrmlz
 {
-    static const norm_output_type yNormOffset = yNormOffsetExact;
-    static const norm_input_type uNormOffset = uNormOffsetExact;
+    #ifdef NRMLZ
+    /* Set these from user? */
+    constexpr double yNormMaxPhys = 1;
+    constexpr double yNormMinPhys = -1;
+    constexpr double uNormMaxPhys = 1;
+    constexpr double uNormMinPhys = -1;
+    #else
+    constexpr double yNormMaxPhys = YMAXPHYS;
+    constexpr double yNormMinPhys = YMINPHYS;
+    constexpr double uNormMaxPhys = UMAXPHYS;
+    constexpr double uNormMinPhys = UMINPHYS;
+    #endif
+    
+    constexpr double yNormGain = (yNormMaxPhys - yNormMinPhys) / (YMAXPHYS - YMINPHYS);
+    constexpr double uNormGain = (uNormMaxPhys - uNormMinPhys) / (UMAXPHYS - UMINPHYS);
+    constexpr double uNormGainInverse = (UMAXPHYS - UMINPHYS) / (uNormMaxPhys - uNormMinPhys);
+
+    static const norm_output_type yNormOffset = (yNormMinPhys*YMAXPHYS - yNormMaxPhys*YMINPHYS) / (YMAXPHYS - YMINPHYS);
+    static const norm_input_type uNormOffset = (uNormMinPhys*UMAXPHYS - uNormMaxPhys*UMINPHYS) / (UMAXPHYS - UMINPHYS);
 
     static const norm_output_type yNormMax = yNormGain*YMAX + double(yNormOffset);
     static const norm_output_type yNormMin = yNormGain*YMIN + double(yNormOffset);
@@ -582,26 +682,78 @@ namespace nrmlz
     static const norm_output_type deltaYNorm = yNormGain * DELTAY;
 }
 
+/* ======================================================================
+   PL STRIP SCALE  2^STRIP_LOG2_SCALE
+   ======================================================================
+   Goal: one set of fixed-point strip types for every system. The strip
+   |sc - phi' theta_n| <= eps (controller.cpp, normalized zonotope
+   coordinates theta_n) has entries of very different size per system:
+   phi_i = yNormGain * Dg_i * x_i (x_i the physical sample) is at most
+   0.0128 for the pendulum (its uncertainty Dg is small) and 0.3 for
+   buck_loss, so a type sized for one wastes most of its bits on the other.
+   - The strip is homogeneous: multiplying sc, phi and eps by 2^s gives the
+     same set. Every quantity of the update (boundStripZonotopeIntersection.cpp)
+     then scales by 2^s, or by 2^-s for 1/gproj, and the products that build
+     the new zonotope ((tsc - cproj)/gproj, tsr/gproj, gproj_j/gproj_s) do not
+     change. So the new zonotope is the same.
+   - In floating point a power-of-two scaling is exact: outputs are bit for
+     bit those without it. In fixed point it is a shift (wiring).
+   - s is the largest integer with phiMax * 2^s < 1, where
+       phiMax = max_i yNormGain * Dg_i * max|x_i|
+     over the physical ranges [YMINPHYS, YMAXPHYS], [UMINPHYS, UMAXPHYS]
+     (the ADC/DAC codes cannot leave them). This is a bound, not a
+     measurement, so phi_type (range [-1, 1)) never saturates.
+   - Without NRMLZ, s = 0 (the strip is in physical units, sized per system).
+   ====================================================================== */
+constexpr double stripPhiMax()
+{
+    double m = 0.0;
+    for (int i = 0; i < nTheta; i++)
+    {
+        const double lo = (i < na) ? YMINPHYS : UMINPHYS;
+        const double hi = (i < na) ? YMAXPHYS : UMAXPHYS;
+        const double xMax = (-lo > hi) ? -lo : hi;
+        const double p = nrmlz::yNormGain * DgInit.Dg[i] * xMax;   /* max |phi_i| */
+        if (p > m) m = p;
+    }
+    return m;
+}
+constexpr int stripLog2Scale()
+{
+#ifdef NRMLZ
+    const double m = stripPhiMax();
+    if (m <= 0.0) return 0;                       /* no uncertain parameter */
+    int s = 0;
+    while (s < 30 && m * pow2(s + 1) < 1.0) s++;  /* largest s with m 2^s < 1 */
+    while (s > -30 && m * pow2(s) >= 1.0) s--;
+    return s;
+#else
+    return 0;
+#endif
+}
+constexpr int STRIP_LOG2_SCALE = stripLog2Scale();
+
+#ifdef FIXED
+/* exactly 2^s: one bit of weight 2^s, so a multiply by it is a shift */
+typedef ap_ufixed<1, STRIP_LOG2_SCALE + 1> strip_scale_type;
+#else
+typedef double strip_scale_type;
+#endif
+
 namespace nrmlz
 {
-    /* PL strip half-width in normalized output units: EPS_UNNORM above,
-     * times yNormGain (every output, so every residual, is scaled by it) */
-    static const norm_noise_type eps = yNormGain * EPS_UNNORM;
+    static const strip_scale_type stripScale = pow2(STRIP_LOG2_SCALE);
+    /* PL strip half-width in the strip's units: EPS_UNNORM above, times
+     * yNormGain (every output, so every residual, is scaled by it) and
+     * the strip scale 2^s */
+    static const norm_noise_type eps = yNormGain * EPS_UNNORM * pow2(STRIP_LOG2_SCALE);
 }
 
-/* The strip types' integer bits come from STRIP_LOG2_SCALE (system_configs.h):
- * check that eps and phi fit (fitsType: types.h) */
-static_assert(fitsType<norm_noise_type>(nrmlz::yNormGain * EPS_UNNORM),
-    "The PL strip half-width yNormGain*EPS_UNNORM does not fit norm_noise_type.");
-static_assert(fitsType<phi_type>(stripPhiMax()) && fitsType<phi_type>(-stripPhiMax()),
-    "The PL regressor does not fit phi_type.");
-
-/* Smallest |gproj| the PL update divides by (boundStripZonotopeIntersection.cpp):
- * 1/|gproj| must fit proj_inv_type. 0 in floating point. */
 #ifdef FIXED
-constexpr double PROJ_MIN = 1.0 / pow2(proj_inv_type::iwidth - 1);
-#else
-constexpr double PROJ_MIN = 0.0;
+static_assert(nrmlz::yNormGain * EPS_UNNORM * pow2(STRIP_LOG2_SCALE) < pow2(norm_noise_type::iwidth - 1),
+    "The PL strip half-width yNormGain*EPS_UNNORM*2^s does not fit norm_noise_type.");
+static_assert(stripPhiMax() * pow2(STRIP_LOG2_SCALE) < pow2(phi_type::iwidth - 1),
+    "The scaled PL regressor does not fit phi_type.");
 #endif
 
 /*
@@ -693,72 +845,70 @@ struct StripCoeffs
     strip_q_coeff_c0_type qmyInvDmc0;
 };
 
-/* The same coefficients in double, for given offsets q_y, q_u. One formula
- * for both the constants the datapath reads (computeStripCoeffs: offsets as
- * rounded into the normalized types) and the range checks below (exact
- * offsets, at compile time). */
-struct StripCoeffsDouble
-{
-    double myInvDmDg[nTheta];
-    double qmyInvDmDg[nTheta];
-    double myInvDmc0[nTheta];
-    double qmyInvDmc0;
-};
-
-constexpr StripCoeffsDouble stripCoeffsDouble(double qy, double qu)
-{
-    StripCoeffsDouble d{};
-    for (int i = 0; i < nTheta; i++)
-    {
-        const bool   isY       = (i < na);
-        const double gainRatio = isY ? 1.0 : nrmlz::yNormGain / nrmlz::uNormGain;
-        const double qi        = isY ? qy : qu;
-
-        d.myInvDmDg[i]  = gainRatio * DgInit.Dg[i];
-        d.qmyInvDmDg[i] = -qi * d.myInvDmDg[i];
-        d.myInvDmc0[i]  = gainRatio * thetaNominalInit[i];
-        d.qmyInvDmc0   -= qi * d.myInvDmc0[i];
-    }
-    return d;
-}
-
 static StripCoeffs computeStripCoeffs()
 {
-    const StripCoeffsDouble d = stripCoeffsDouble(double(nrmlz::yNormOffset), double(nrmlz::uNormOffset));
     StripCoeffs out{};
+    double qmyInvDmc0Acc = 0.0;
+
     for (int i = 0; i < nTheta; i++)
     {
-        out.myInvDmDg[i]  = d.myInvDmDg[i];
-        out.qmyInvDmDg[i] = d.qmyInvDmDg[i];
-        out.myInvDmc0[i]  = d.myInvDmc0[i];
+        const bool   isY        = (i < na);
+        const double gainRatio  = isY ? 1.0 : double(nrmlz::yNormGain) / double(nrmlz::uNormGain);
+        const double qi         = isY ? double(nrmlz::yNormOffset)    : double(nrmlz::uNormOffset);
+
+        const double myInvDmDg_i = gainRatio * DgInit.Dg[i];
+        const double myInvDmc0_i = gainRatio * double(thetaNominalInit[i]);
+
+        out.myInvDmDg[i]  = myInvDmDg_i;
+        out.qmyInvDmDg[i] = -qi * myInvDmDg_i;
+        out.myInvDmc0[i]  = myInvDmc0_i;
+        qmyInvDmc0Acc    += qi * myInvDmc0_i;
     }
-    out.qmyInvDmc0 = d.qmyInvDmc0;
+
+    out.qmyInvDmc0 = -qmyInvDmc0Acc;
     return out;
 }
 
 static const StripCoeffs stripCoeffs = computeStripCoeffs();
 
-/* The coefficients are rounded into per-system types (system file): check
- * that none saturates, sign included (fitsType: types.h). The pendulum's
- * myInvDmDg type, sized for the +-20 % zonotope, held 2^-8 while the
- * +-50 % one needs 0.0128: the fixed-point strip was off by a factor 3.3
- * in its theta3 entry and cut theta* out. */
-template<class T>
-constexpr bool allFitType(const double (&a)[nTheta])
+#ifdef FIXED
+/* The strip coefficients are rounded into per-system types (system file):
+ * check that none saturates. The pendulum's myInvDmDg type, sized for the
+ * +-20 % zonotope, held 2^-8 while the +-50 % one needs 0.0128: the
+ * fixed-point strip was off by a factor 3.3 in its theta3 entry and cut
+ * theta* out. Same formulas as computeStripCoeffs (all compile-time). */
+struct StripCoeffBounds { double dg, qdg, c0, qc0; bool qdgNeg; };
+constexpr StripCoeffBounds stripCoeffBounds()
 {
+    StripCoeffBounds b{0.0, 0.0, 0.0, 0.0, false};
+    double qc0 = 0.0;
     for (int i = 0; i < nTheta; i++)
-        if (!fitsType<T>(a[i])) return false;
-    return true;
+    {
+        const bool isY = (i < na);
+        const double r = isY ? 1.0 : nrmlz::yNormGain / nrmlz::uNormGain;
+        const double q = isY
+            ? (nrmlz::yNormMinPhys*YMAXPHYS - nrmlz::yNormMaxPhys*YMINPHYS) / (YMAXPHYS - YMINPHYS)
+            : (nrmlz::uNormMinPhys*UMAXPHYS - nrmlz::uNormMaxPhys*UMINPHYS) / (UMAXPHYS - UMINPHYS);
+        const double dg = r * DgInit.Dg[i], c0 = r * thetaNominalInit[i];
+        const double c0a = c0 < 0 ? -c0 : c0, qdg = -q * dg;
+        if (dg > b.dg) b.dg = dg;
+        if (qdg < 0) b.qdgNeg = true;
+        if ((qdg < 0 ? -qdg : qdg) > b.qdg) b.qdg = (qdg < 0 ? -qdg : qdg);
+        if (c0a > b.c0) b.c0 = c0a;
+        qc0 += q * c0;
+    }
+    b.qc0 = -qc0;
+    return b;
 }
-constexpr StripCoeffsDouble stripCoeffsExact = stripCoeffsDouble(nrmlz::yNormOffsetExact, nrmlz::uNormOffsetExact);
-static_assert(allFitType<strip_coeff_type>(stripCoeffsExact.myInvDmDg),
+static_assert(stripCoeffBounds().dg < pow2(strip_coeff_type::iwidth),
     "myInvDmDg does not fit strip_coeff_type (system file).");
-static_assert(allFitType<strip_q_coeff_type>(stripCoeffsExact.qmyInvDmDg),
+static_assert(stripCoeffBounds().qdg < pow2(strip_q_coeff_type::iwidth) && !stripCoeffBounds().qdgNeg,
     "qmyInvDmDg does not fit strip_q_coeff_type (system file).");
-static_assert(allFitType<strip_coeff_c0_type>(stripCoeffsExact.myInvDmc0),
+static_assert(stripCoeffBounds().c0 < pow2(strip_coeff_c0_type::iwidth - 1),
     "myInvDmc0 does not fit strip_coeff_c0_type (system file).");
-static_assert(fitsType<strip_q_coeff_c0_type>(stripCoeffsExact.qmyInvDmc0),
+static_assert(stripCoeffBounds().qc0 >= 0.0 && stripCoeffBounds().qc0 < pow2(strip_q_coeff_c0_type::iwidth),
     "qmyInvDmc0 does not fit strip_q_coeff_c0_type (system file).");
+#endif
 
 /* Choose appropriate coefficients based on the operation modes.
     These serve as coefficients and offsets for computing

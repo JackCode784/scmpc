@@ -331,36 +331,65 @@ digital_input_type controller(const digital_output_type yCurrDig,
     strip_center_type stripCenter;
     #ifdef NRMLZ
     /*
-     * Strip in normalized form (the strip types' integer bits come from
-     * STRIP_LOG2_SCALE, types.h):
-     *   x_i   = sample_i - offset_i                    (= Dm_i * physical sample)
-     *   sc    = (yCurrNorm - yNormOffset) - sum_i x_i * myInvDmc0[i]
-     *   phi_i = x_i * myInvDmDg[i]
+     * Strip in the scaled normalized form (setup.h, STRIP_LOG2_SCALE):
+     *   x_i = sample_i - offset_i                    (= Dm_i * physical sample)
+     *   sc  = 2^s ((yCurrNorm - yNormOffset) - sum_i x_i * myInvDmc0[i])
+     *   phi_i = 2^s * x_i * myInvDmDg[i]
      * sc is a small difference of O(1) terms (y(k) - 2y(k-1) + ... for the
-     * pendulum). x_i and each product are exact (an ap_fixed sum or product
-     * has the full width of its operands) and strip_center_type holds the
-     * sum exactly, so sc is rounded only once, in sc +- eps.
+     * pendulum), so it is accumulated exactly (strip_acc_type) and rounded
+     * once; the multiply by 2^s (nrmlz::stripScale) is a shift.
      */
-    stripCenter = yCurrNorm - nrmlz::yNormOffset;
+    strip_sample_type x[nTheta];
+    #ifdef PRAGMAS
+    #pragma HLS ARRAY_PARTITION variable=x complete dim=1
+    #endif
     for(int i = 0; i < na; i++)
     {
         #ifdef PRAGMAS
-        /* na <= 3 terms; the stripCenter chain is short and has no
-         * PIPELINE/II target to miss */
+        /* na<=3 independent elements: cheap to unroll outright, and
+         * unrolling (unlike PIPELINE) makes no promise about how many
+         * cycles the result takes, so it carries none of the II-Violation
+         * risk documented in volumeZonotope.cpp / boundStripZonotope-
+         * IntersectionNew - the scheduler is simply left free to place
+         * this subtract in as many cycles as the target clock needs. */
         #pragma HLS UNROLL
         #endif
-        const auto x = yHistCtrl[i] - nrmlz::yNormOffset;
-        stripCenter -= x * stripCoeffs.myInvDmc0[i];
-        phi[i] = x * stripCoeffs.myInvDmDg[i];
+        x[i] = yHistCtrl[i] - nrmlz::yNormOffset;
     }
     for(int i = 0; i < nb; i++)
     {
         #ifdef PRAGMAS
         #pragma HLS UNROLL
         #endif
-        const auto x = uHistCtrl[i+nd-1] - nrmlz::uNormOffset;
-        stripCenter -= x * stripCoeffs.myInvDmc0[i+na];
-        phi[i+na] = x * stripCoeffs.myInvDmDg[i+na];
+        x[i+na] = uHistCtrl[i+nd-1] - nrmlz::uNormOffset;
+    }
+
+    strip_acc_type scAcc = yCurrNorm - nrmlz::yNormOffset;
+    for(int i = 0; i < nTheta; i++)
+    {
+        #ifdef PRAGMAS
+        /*
+         * This IS a genuine reduction (scAcc accumulates across i),
+         * unlike the elementwise loops above - but nTheta<=6 and the body
+         * is a plain multiply+subtract (no division, unlike the matDet/
+         * zonotopeVolume/boundStripZonotopeIntersectionNew loops fixed
+         * elsewhere in this pass), so unrolling it into a short static
+         * dependency chain is safe: there is no PIPELINE/II promise being
+         * made here for HLS to fail to keep.
+         */
+        #pragma HLS UNROLL
+        #endif
+        scAcc -= x[i] * stripCoeffs.myInvDmc0[i];
+    }
+    stripCenter = scAcc * nrmlz::stripScale;
+
+    /* Conclude phi computation */
+    for(int i = 0; i < nTheta; i++)
+    {
+        #ifdef PRAGMAS
+        #pragma HLS UNROLL
+        #endif
+        phi[i] = (x[i] * stripCoeffs.myInvDmDg[i]) * nrmlz::stripScale;
     }
 
     #else /* Unnormalized case */
@@ -445,14 +474,14 @@ digital_input_type controller(const digital_output_type yCurrDig,
      * without it (c0 = 0, Dg = 1); sc, p, e are scaled by yNormGain
      * (identity without NRMLZ). Substituting theta_n:
      *   sc - p'theta_n = (sc + sum_i p_i c0_i/Dg_i) - sum_i (p_i/Dg_i) theta_i
-     * so, dividing by yNormGain:
-     *   a_i = p_i/(Dg_i yNormGain)                  (= the regressor entry)
-     *   b   = (sc + sum_i p_i c0_i/Dg_i)/yNormGain   (= y(k) minus the known
-     *                                                  terms of certain params)
-     *   eps = e_n/yNormGain                          (= EPS_UNNORM, rounded)
+     * so, dividing by yNormGain and by the strip scale 2^s (setup.h):
+     *   a_i = p_i/(Dg_i yNormGain 2^s)                  (= the regressor entry)
+     *   b   = (sc + sum_i p_i c0_i/Dg_i)/(yNormGain 2^s) (= y(k) minus the known
+     *                                                      terms of certain params)
+     *   eps = e_n/(yNormGain 2^s)                        (= EPS_UNNORM, rounded)
      */
     {
-        const double g = nrmlz::yNormGain;
+        const double g = nrmlz::yNormGain * pow2(STRIP_LOG2_SCALE);
         double b = double(stripCenter);
         for (int i = 0; i < nUnc; i++)
         {
