@@ -162,7 +162,13 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
     
     /* Support strip for current zonotope */
     proj_type cproj = 0;
-    for(int i = 0; i < nUnc; i++) cproj += phi[i] * oldCenter[i];
+    for(int i = 0; i < nUnc; i++) 
+    {
+        #ifdef PRAGMAS
+        #pragma HLS UNROLL
+        #endif
+        cproj += phi[i] * oldCenter[i];
+    }
 
     proj_type gproj[nGens];
     support_strip_offset_type supStripOffset[2] = {0, 0};
@@ -173,7 +179,13 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
         #pragma HLS UNROLL
         #endif
         gproj[i] = 0;
-        for(int j = 0; j < nUnc; j++) gproj[i] += phi[j] * oldGens[j][i];
+        for(int j = 0; j < nUnc; j++) 
+        {
+            #ifdef PRAGMAS
+            #pragma HLS UNROLL
+            #endif
+            gproj[i] += phi[j] * oldGens[j][i];
+        }
 
         supStripOffset[0] += (gproj[i] < 0) ? support_strip_offset_type(-gproj[i]) : support_strip_offset_type(gproj[i]);
     }
