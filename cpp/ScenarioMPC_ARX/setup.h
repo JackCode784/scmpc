@@ -596,10 +596,16 @@ static_assert(fitsType<norm_noise_type>(nrmlz::yNormGain * EPS_UNNORM),
 static_assert(fitsType<phi_type>(stripPhiMax()) && fitsType<phi_type>(-stripPhiMax()),
     "The PL regressor does not fit phi_type.");
 
-/* Smallest |gproj| the PL update divides by (boundStripZonotopeIntersection.cpp):
- * 1/|gproj| must fit proj_inv_type. 0 in floating point. */
+/* Smallest |p_s| the PL update divides by (boundStripZonotopeIntersection.cpp).
+ * p_s = phi'g_s carries a rounding error of half an LSB of proj_type, which
+ * the ratios (types.h, ratio_type) amplify by 1/|p_s|: the update is used
+ * only when p_s has at least PROJ_SIGNIFICANT_BITS significant bits, so the
+ * ratios are accurate to about 2^-12. A smaller p_s means a strip nearly
+ * orthogonal to every generator (e.g. the pendulum at rest, phi ~ 0), which
+ * carries little information. 0 in floating point: nothing changes there. */
+constexpr int PROJ_SIGNIFICANT_BITS = 12;
 #ifdef FIXED
-constexpr double PROJ_MIN = 1.0 / pow2(proj_inv_type::iwidth - 1);
+constexpr double PROJ_MIN = pow2(PROJ_SIGNIFICANT_BITS - (proj_type::width - proj_type::iwidth));
 #else
 constexpr double PROJ_MIN = 0.0;
 #endif
