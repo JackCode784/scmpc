@@ -337,10 +337,9 @@ digital_input_type controller(const digital_output_type yCurrDig,
      *   phi_i = 2^s * x_i * myInvDmDg[i]
      * sc is a small difference of O(1) terms (y(k) - 2y(k-1) + ... for the
      * pendulum). x_i and each product are exact (an ap_fixed difference or
-     * product has the full width of its operands; x is held in one such
-     * local) and strip_center_type holds the sum exactly, so sc is rounded
-     * only once, in sc +- eps. The multiply by 2^s (nrmlz::stripScale) is a
-     * shift.
+     * product has the full width of its operands; strip_center_type holds the
+     * sum exactly, so sc is rounded only once, in sc +- eps. 
+     * The multiply by 2^s (nrmlz::stripScale) is a shift.
      */
     stripCenter = yCurrNorm - nrmlz::yNormOffset;
     for(int i = 0; i < na; i++)

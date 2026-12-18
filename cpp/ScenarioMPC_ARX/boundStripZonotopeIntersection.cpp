@@ -268,7 +268,8 @@ bool boundStripZonotopeIntersectionNew(const strip_center_type stripCenter,
                     #ifdef PRAGMAS
                     #pragma HLS UNROLL
                     #endif
-                    r[j] = (j == genId) ? ratio_type(tsr / gproj[genId]) : ratio_type(gproj[j] / gproj[genId]);
+                    const tight_strip_center_type num = (j == genId) ? tight_strip_center_type(tsr) : tight_strip_center_type(gproj[j]);
+                    r[j] = num / gproj[genId];
                 }
 
                 for(int i = 0; i < nUnc; i++)

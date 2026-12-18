@@ -7,7 +7,7 @@ namespace testbench_settings
     /** Number of closed-loop simulations. 1 = the classic single run, written
      *  to output.txt; more = one file per run plus a summary. Both are
      *  plotted by plotSim.m. */
-    constexpr int nRuns = 10;
+    constexpr int nRuns = 1;
 
     /**
      * Number of simulations steps in a single run. 
