@@ -44,7 +44,8 @@
 % Figures
 %   per group : "Tracking" (y, Delta y, u); "Zonotope" (passive learning
 %               only, from zonotopeDiagnostics.m: relative volume, centre
-%               error e_k, containment m_k). Several runs are
+%               error e_k, containment m_k; and, in files with the strip
+%               columns, rho_k = ||stripPhi' G_k||_1 / stripEps). Several runs are
 %               overlaid, red when the run violates a constraint on y,
 %               Delta y or u.
 %               "Zonotopes" (passive learning only, plotZonotopes.m, with
@@ -230,7 +231,11 @@ end
 % thetaGens (one nUnc x nGens matrix per step), and the diagnostics of
 % zonotopeDiagnostics.m are added: e (centre error), m (containment) and
 % d (half-widths of the interval hull). stripPhi, the strip's regressor,
-% becomes numeric too (nUnc per step; files written since it was logged).
+% becomes numeric too (nUnc per step; files written since it was logged),
+% and rho is added: rho_k = ||stripPhi_k' G_k||_1 / stripEps_k, the
+% half-width of Z_k along stripPhi_k over the strip's half-width (both
+% physical; the ratio is the same in normalized coordinates). NaN on steps
+% skipped for ADC clipping (clipSkip), whose strip bounds nothing.
 function T = readRun(file)
 T = readtable(file, VariableNamingRule="preserve", Delimiter=" ");
 T.k = (0:height(T)-1)';
@@ -251,6 +256,9 @@ if ismember("vol", T.Properties.VariableNames)   % CTRL_MODE_PL / CTRL_MODE_AL
     if ismember("stripPhi", T.Properties.VariableNames)
         S = cellfun(@str2num, T.stripPhi, UniformOutput=false);
         T.stripPhi = [S{:}]';                  % T x nUnc: |stripY - stripPhi*theta| <= stripEps
+        p = cellfun(@(phi, G) phi * G, num2cell(T.stripPhi, 2), T.thetaGens, UniformOutput=false);   % p_j = phi_k' g_j
+        T.rho = cellfun(@(pk) sum(abs(pk)), p) ./ T.stripEps;   % rho_k = ||phi_k' G_k||_1 / eps_k
+        T.rho(T.clipSkip == 1) = NaN;
     end
 end
 end
@@ -364,7 +372,8 @@ decorateTracking(ax, runsG);
 linkaxes(ax, "x");
 
 if ~any(runsG.hasZon), return; end
-ax = newAxes("Zonotope: " + label, 3);
+hasRho = all(cellfun(@(T) ismember("rho", T.Properties.VariableNames), runsG.data));
+ax = newAxes("Zonotope: " + label, 3 + hasRho);
 for r = 1:height(runsG)
     plotZonotopeDiag(ax, runsG.data{r}, runColor(runsG.violating(r), overlay));
 end
@@ -389,7 +398,13 @@ else
     title(ax(3), head + sprintf('%.0f%% of steps contain \\theta^*, first exit: %s', ...
         100 * runsG.fracContained, exitStr));
 end
-xlabel(ax(3), 'time [s]');
+if hasRho
+    set(ax(4), YScale="log");
+    yline(ax(4), 1, 'k:', 'strip narrower than Z_k along \phi_k above', LineWidth=1.5);
+    ylabel(ax(4), '\rho_k');
+    title(ax(4), '\rho_k = ||\phi_k^T G_k||_1 / \epsilon: half-width of Z_k along \phi_k over the strip''s (clipped steps not drawn)');
+end
+xlabel(ax(end), 'time [s]');
 linkaxes(ax, "x");
 end
 
@@ -400,13 +415,15 @@ plot(ax(2), T.t(2:end), diff(T.yMeasLog), Color=color, LineWidth=1);   % y_k - y
 plot(ax(3), T.t, T.uAppliedLog, Color=color, LineWidth=1);
 end
 
-% One run's zonotope measures: volume, centre error, containment.
+% One run's zonotope measures: volume, centre error, containment and,
+% with a fourth axis, rho_k.
 function plotZonotopeDiag(ax, T, color)
 m = T.m;
 m(isinf(m)) = mInfPlot();              % theta* outside the affine hull of Z_k
 plot(ax(1), T.t, T.vol, Color=color, LineWidth=1);
 plot(ax(2), T.t, T.e, Color=color, LineWidth=1);
 plot(ax(3), T.t, m, Color=color, LineWidth=1);
+if numel(ax) > 3, plot(ax(4), T.t, T.rho, Color=color, LineWidth=1); end
 end
 
 % Where m_k = Inf is drawn on the log axis (a log axis cannot show Inf).
